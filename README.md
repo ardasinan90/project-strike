@@ -1,15 +1,54 @@
 # PROJECT STRIKE
 
+## Multijoueur en ligne
+
+**Jouable :** Deathmatch (partie rapide publique, jusqu'à 10 joueurs) et parties
+personnalisées (salle privée avec code, objectif et durée au choix).
+**Pas encore :** Compétitif et Partie rapide 5v5 à manches (étape suivante).
+
+Architecture (serveur autoritaire) :
+- `server/` : serveur Node.js sans dépendance réseau (WebSocket écrit à la main),
+  30 simulations/s, 20 instantanés/s. Il rejoue les commandes des joueurs avec la
+  **même simulation que le client** (`src/shared/player.ts`), décide des tirs,
+  dégâts, éliminations, réapparitions et scores.
+- Compensation de latence (jusqu'à 250 ms) : le tir est vérifié contre la position
+  que le tireur voyait à l'écran.
+- Anti-triche de base : budget de temps (impossible d'aller plus vite que le temps
+  réel ou de tirer plus vite que la cadence), armes et noms validés, limite de débit.
+- Client : prédiction du joueur local + réconciliation, interpolation des autres
+  joueurs (100 ms), reconnexion automatique avec reprise de sa place (60 s).
+
+### Lancer en local
+```bash
+npm install
+npm run server      # serveur sur ws://localhost:8080
+npm run dev         # le jeu en local se connecte automatiquement à ce serveur
+```
+
+### Mettre le serveur en ligne (Render, gratuit)
+1. Créer un compte sur https://render.com (« Sign in with GitHub »).
+2. **New + → Blueprint**, choisir le dépôt `project-strike`, puis **Apply**
+   (le fichier `render.yaml` configure tout).
+3. Copier l'adresse du service, par exemple `https://project-strike-server.onrender.com`.
+4. Dans le jeu : Jouer → Deathmatch → « Adresse du serveur » :
+   `wss://project-strike-server.onrender.com`. Pour l'intégrer à la page publiée,
+   ajouter la variable de dépôt `SERVER_URL` (Settings → Secrets and variables →
+   Actions → Variables) avec cette adresse `wss://…`, puis relancer le déploiement.
+
+L'offre gratuite de Render met le serveur en veille après 15 minutes sans joueur :
+la première connexion peut alors prendre jusqu'à une minute.
+
+
 ## Refonte V3 — avancement
 
 | Phase V3 | État |
 |---|---|
 | 1. Sauvegarde et audit | Fait — branche `sauvegarde-v2` |
 | 2. Écran des modes | **Fait** : 5 grandes cartes illustrées (Compétitif, Partie rapide, Deathmatch, Entraînement, Personnalisée), joueurs, durée, sélection ; les modes en ligne sont verrouillés avec une explication |
-| 3. Salon multijoueur | À faire — nécessite un serveur hébergé (choix d'hébergement à valider) |
+| 3. Salon multijoueur | **Fait** : partie rapide Deathmatch, salles privées avec code, salon, hôte, reconnexion |
 | 4. Phase d'achat et arsenal | **Fait** : 31 armes distinctes en 7 catégories, modèles 3D générés en code, images, aperçu rotatif, catalogue (recherche, filtres, tris, comparaison), menu d'achat (solde, chrono 30 s, remplacement, annulation), économie de manche testée. Validation locale en entraînement ; validation serveur quand le multijoueur existera |
 | 5. Cartes (6) | À faire — Forge-7 seule pour l'instant |
-| 6. Synchronisation multijoueur | À faire |
+| 6. Synchronisation multijoueur | **Fait** (Deathmatch) : serveur autoritaire, prédiction, interpolation, compensation de latence |
 | 7. Optimisation mobile et tests | Continue — 42 tests |
 
 Armes particulières : Requiem .50 Élite (tir à la tête mortel à toute distance),
@@ -150,7 +189,7 @@ src/
     render/            world (carte), textures procédurales, viewmodel (arme FPS),
                        character (modèles), effects (traçantes, impacts)
   main.ts
-tests/                 42 tests (node:test) : logique partagée, progression, skins, arsenal, économie
+tests/                 48 tests (node:test) : logique partagée, progression, skins, arsenal, économie, serveur (dont un test avec deux clients WebSocket réels)
 ```
 
 ## Choix techniques
@@ -172,7 +211,7 @@ tests/                 42 tests (node:test) : logique partagée, progression, sk
 
 ## Tester
 
-1. `npm test` doit afficher 42 tests réussis.
+1. `npm test` doit afficher 48 tests réussis.
 2. `npm run dev`, puis : déplacements et collisions contre murs/caisses,
    escalier de la plateforme B, saut, accroupi sous le linteau des portes du mid.
 3. Tir au fusil en coup par coup sur le mannequin statique : 3 balles au corps

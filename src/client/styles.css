@@ -668,3 +668,40 @@ body.touch .h-feed, body.touch .h-cam { display: none; }
   }
   .sk-info .cta { min-height: 46px; }
 }
+
+/* ------------------------------------------------------------ En ligne : scores et fin de partie */
+.rb { width: 100%; border-collapse: collapse; font-size: 14px; }
+.rb th { text-align: left; color: var(--mute); font-weight: 600; font-size: 12px; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.rb td { padding: 6px; border-bottom: 1px solid rgba(255,255,255,.05); font-variant-numeric: tabular-nums; }
+.rb tr.mine td { color: #fff; font-weight: 700; background: rgba(232,37,26,.18); }
+.rb tr.off td { opacity: .5; }
+.h-end { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); width: min(460px, 92vw); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 22px; font-family: var(--body); animation: fade .3s ease-out; }
+.h-end[hidden] { display: none; }
+.h-end h2 { margin: 0; font: 700 40px var(--hud); text-transform: uppercase; color: #fff; }
+.h-end .sub { margin: 2px 0 12px; color: #f2c318; }
+.h-end .foot { margin: 10px 0 0; color: var(--mute); font-size: 13px; }
+
+/* ------------------------------------------------------------ En ligne : panneaux et salon */
+.net-st { margin: 0; font-size: 13px; color: var(--mute); display: flex; align-items: center; gap: 6px; }
+.net-st::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #6c747d; }
+.net-st.online::before { background: #7dfc6a; }
+.net-st.connecting::before, .net-st.reconnecting::before { background: #f2c318; }
+.net-st.error::before { background: var(--red2); }
+.net-msg { margin: 0; color: #ffb4ad; font-size: 14px; }
+.mode-panel input { background: #161a1f; border: 1px solid #39414a; border-radius: 6px; padding: 9px 12px; min-height: 44px; font-size: 16px; color: #fff; width: 100%; }
+.mp-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.mp-row .or { color: var(--mute); }
+.mp-row input { width: 120px; text-transform: uppercase; letter-spacing: .2em; font: 700 18px var(--hud); }
+.mode-panel .cta:disabled { background: #3a3f46; color: #c3c9cf; }
+.room-wrap { max-width: 720px; margin: 0 auto; display: grid; gap: 14px; }
+.room-card { background: rgba(14,17,21,.9); border: 1px solid var(--line); border-radius: 12px; padding: 18px; display: grid; gap: 12px; }
+.room-code { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.room-code small { color: var(--mute); text-transform: uppercase; font-size: 11px; letter-spacing: .08em; }
+.room-code b { font: 700 48px/1 var(--hud); letter-spacing: .18em; color: #fff; }
+.room-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.room-list li { display: flex; align-items: center; gap: 8px; background: rgba(255,255,255,.04); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-weight: 600; }
+.room-list li.mine { border-color: var(--red); }
+.room-list em { font-style: normal; font: 700 11px var(--hud); text-transform: uppercase; background: var(--red); color: #fff; padding: 2px 6px; border-radius: 3px; }
+.room-list em.off { background: #3a3f46; }
+.room-card .cta { justify-self: start; display: flex; align-items: center; gap: 8px; }
+.room-card .cta svg { width: 18px; height: 18px; }

@@ -1,0 +1,17 @@
+# Hébergement du serveur multijoueur sur Render (offre gratuite).
+# Sur render.com : New + → Blueprint → choisir ce dépôt → Apply.
+services:
+  - type: web
+    name: project-strike-server
+    runtime: node
+    plan: free
+    buildCommand: npm install --omit=dev
+    startCommand: npm run server
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # Seule la page officielle du jeu peut se connecter au serveur.
+      - key: ALLOWED_ORIGINS
+        value: https://ardasinan90.github.io

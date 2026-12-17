@@ -8,6 +8,7 @@
 import type { Game, GameState } from './game';
 import { WEAPONS, WEAPON_LIST, CATEGORIES, displayStats } from '../shared/weapons';
 import { MODES, ModeInfo, modeArt } from './modes';
+import { cleanName } from '../shared/net';
 import { GunPreview } from './render/thumbnails';
 import { ensureGunThumbs, gunCard, statBars, catLabel } from './weaponUi';
 import { REWARDS } from '../shared/progression';
@@ -26,7 +27,7 @@ const ICON = {
   lock: '<svg viewBox="0 0 24 24" class="lk"><rect x="5" y="11" width="14" height="10" rx="2" fill="currentColor"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
 };
 
-type Tab = 'play' | 'modes' | 'skins' | 'arsenal' | 'profile';
+type Tab = 'play' | 'modes' | 'room' | 'skins' | 'arsenal' | 'profile';
 const NAV: Array<{ id: Tab | null; label: string; phase?: string }> = [
   { id: 'play', label: 'Jouer' },
   { id: 'skins', label: 'Skins' },
@@ -88,6 +89,10 @@ export function mountUi(root: HTMLElement, game: Game) {
         </div>
         <div class="mode-panel" id="mode-panel"></div>
       </div>
+    </section>
+
+    <section class="pane" data-p="room">
+      <div class="room-wrap" id="room-wrap"></div>
     </section>
 
     <section class="pane" data-p="skins">
@@ -169,12 +174,13 @@ export function mountUi(root: HTMLElement, game: Game) {
   const show = (t: Tab) => {
     tab = t;
     notif.hidden = true;
-    menu.querySelectorAll<HTMLButtonElement>('.tab[data-t]').forEach((b) => b.classList.toggle('on', b.dataset.t === (t === 'modes' ? 'play' : t)));
+    menu.querySelectorAll<HTMLButtonElement>('.tab[data-t]').forEach((b) => b.classList.toggle('on', b.dataset.t === (t === 'modes' || t === 'room' ? 'play' : t)));
     menu.querySelectorAll<HTMLElement>('.pane').forEach((el) => el.classList.toggle('on', el.dataset.p === t));
-    menu.classList.toggle('sheet-open', t === 'arsenal' || t === 'profile' || t === 'modes');
+    menu.classList.toggle('sheet-open', t === 'arsenal' || t === 'profile' || t === 'modes' || t === 'room');
     menu.classList.toggle('skins-open', t === 'skins');
     if (t === 'profile') renderProfile();
     if (t === 'arsenal') openArsenal();
+    if (t === 'room') renderRoom();
     menu.classList.toggle('modes-open', t === 'modes');
     if (t === 'skins') openSkins();
     else game.lobby.setLook(lookFor(profile.data.equipped));
@@ -210,6 +216,7 @@ export function mountUi(root: HTMLElement, game: Game) {
     menu.querySelectorAll<HTMLElement>('.mode-card').forEach((c) => c.classList.toggle('sel', c.dataset.m === modeSel));
     const m = MODES.find((x) => x.id === modeSel)!;
     const el = q('#mode-panel');
+    if (m.id === 'deathmatch' || m.id === 'custom') return renderOnlinePanel(m, el);
     if (!m.available) {
       el.innerHTML = `<h2>${m.name}</h2><p class="mp-lock">${ICON.lock} ${m.lockReason}</p><p class="mp-note">${m.players} · ${m.duration}</p>`;
       return;
@@ -244,7 +251,149 @@ export function mountUi(root: HTMLElement, game: Game) {
   }
   renderModePanel();
 
-  // ---------------------------------------------------------------- Arsenal
+  // ---------------------------------------------------------------- En ligne
+  const net = game.net;
+  let netMsg = '';
+  const statusText = () => {
+    const st = net.status;
+    if (!game.settings.serverUrl) return 'Aucun serveur configuré.';
+    if (st === 'online') return `Connecté · ${Math.round(net.rtt * 1000)} ms`;
+    if (st === 'connecting') return 'Connexion au serveur…';
+    if (st === 'reconnecting') return 'Connexion perdue, nouvelle tentative…';
+    if (st === 'error') return 'Serveur injoignable. Il peut mettre jusqu’à une minute à se réveiller : réessayez.';
+    return 'Pas encore connecté.';
+  };
+  const connect = () => {
+    game.sfx.unlock();
+    net.connect(game.settings.serverUrl, profile.data.name, profile.data.equipped);
+  };
+
+  function renderOnlinePanel(m: ModeInfo, el: HTMLElement) {
+    const hasUrl = !!game.settings.serverUrl;
+    const common = `
+      <h2>${m.name}</h2>
+      <p class="net-st ${net.status}" id="net-st">${statusText()}</p>
+      ${netMsg ? `<p class="net-msg" id="net-msg"></p>` : ''}
+      <div class="mp-grid">
+        <label>Nom affiché<input id="o-name" maxlength="16" value="${esc(profile.data.name)}"></label>
+        <label>Adresse du serveur<input id="o-url" placeholder="wss://…" value="${esc(game.settings.serverUrl)}" spellcheck="false" autocapitalize="off"></label>
+      </div>`;
+    const body = m.id === 'deathmatch'
+      ? `<p class="mp-note">Chacun pour soi sur Forge-7, armes en libre accès, réapparition en 3 s. Tirs, dégâts et scores validés par le serveur.</p>
+         <button class="cta" id="b-quickdm" ${hasUrl ? '' : 'disabled'}>${ICON.play} Trouver une partie</button>`
+      : `<div class="mp-grid">
+           <label>Objectif<select id="o-kills"><option value="10">10 éliminations</option><option value="20">20 éliminations</option><option value="30" selected>30 éliminations</option><option value="50">50 éliminations</option></select></label>
+           <label>Durée<select id="o-min"><option value="5">5 min</option><option value="10" selected>10 min</option><option value="15">15 min</option></select></label>
+         </div>
+         <div class="mp-row"><button class="cta" id="b-create" ${hasUrl ? '' : 'disabled'}>Créer une salle</button>
+           <span class="or">ou</span>
+           <input id="o-code" maxlength="5" placeholder="CODE" autocapitalize="characters" spellcheck="false" aria-label="Code de la salle">
+           <button class="ghost" id="b-join" ${hasUrl ? '' : 'disabled'}>Rejoindre</button></div>`;
+    el.innerHTML = common + body;
+    if (netMsg) q('#net-msg').textContent = netMsg;
+    const name = q<HTMLInputElement>('#o-name');
+    name.onchange = () => {
+      profile.data.name = cleanName(name.value);
+      name.value = profile.data.name;
+      profile.save();
+    };
+    const url = q<HTMLInputElement>('#o-url');
+    url.onchange = () => {
+      const v = url.value.trim();
+      game.settings.serverUrl = /^wss?:\/\//i.test(v) || !v ? v : `wss://${v.replace(/^https?:\/\//i, '')}`;
+      game.applySettings();
+      net.close();
+      renderModePanel();
+    };
+    const go = (msg: Parameters<typeof net.send>[0]) => {
+      netMsg = '';
+      connect();
+      net.send(msg);
+      renderModePanel();
+    };
+    const qb = root.querySelector('#b-quickdm') as HTMLButtonElement | null;
+    if (qb) qb.onclick = () => go({ t: 'quick' });
+    const cb = root.querySelector('#b-create') as HTMLButtonElement | null;
+    if (cb) cb.onclick = () => go({ t: 'create', rules: { mode: 'deathmatch', killTarget: Number(q<HTMLSelectElement>('#o-kills').value), minutes: Number(q<HTMLSelectElement>('#o-min').value) } });
+    const jb = root.querySelector('#b-join') as HTMLButtonElement | null;
+    if (jb) jb.onclick = () => {
+      const code = q<HTMLInputElement>('#o-code').value.trim().toUpperCase();
+      if (!/^[A-HJ-NP-Z2-9]{5}$/.test(code)) {
+        netMsg = 'Code invalide : 5 caractères (lettres et chiffres).';
+        return renderModePanel();
+      }
+      go({ t: 'join', code });
+    };
+  }
+
+  function renderRoom() {
+    const room = net.room;
+    const el = q('#room-wrap');
+    if (!room) return;
+    const me = net.id;
+    const host = room.host === me;
+    el.innerHTML = `
+      <div class="mw-head"><button class="ghost back" id="r-leave">← Quitter la salle</button><h1>Salon privé</h1></div>
+      <div class="room-card">
+        <div class="room-code"><small>Code à partager</small><b>${room.code}</b><button class="ghost" id="r-copy">Copier</button></div>
+        <p class="mp-note">Deathmatch · Forge-7 · premier à ${room.rules.killTarget} éliminations · ${room.rules.minutes} min</p>
+        <ul class="room-list">${room.players.map((p) => `<li class="${p.id === me ? 'mine' : ''}"><span></span>${p.id === room.host ? '<em>Hôte</em>' : ''}${p.connected ? '' : '<em class="off">déconnecté</em>'}</li>`).join('')}</ul>
+        <p class="mp-note">${room.players.length} / 10 joueurs${room.players.length < 2 ? ' · en attente d’autres joueurs' : ''}</p>
+        ${host ? `<button class="cta" id="r-start">${ICON.play} Lancer la partie</button>` : '<p class="mp-note">En attente du lancement par l’hôte…</p>'}
+        <p class="net-st ${net.status}">${statusText()}</p>
+      </div>`;
+    el.querySelectorAll('.room-list li span').forEach((sp, i) => (sp.textContent = room.players[i].name));
+    q('#r-leave').onclick = () => {
+      net.send({ t: 'leave' });
+      show('modes');
+    };
+    q('#r-copy').onclick = () => {
+      navigator.clipboard?.writeText(room.code).then(() => (q('#r-copy').textContent = 'Copié'), () => (q('#r-copy').textContent = room.code));
+    };
+    const st = root.querySelector('#r-start') as HTMLButtonElement | null;
+    if (st) st.onclick = () => net.send({ t: 'start' });
+  }
+
+  net.on((m) => {
+    if (m.t === 'error') {
+      netMsg = m.msg;
+      if (tab === 'modes') renderModePanel();
+      else game.hud.showToast(m.msg, 3);
+    } else if (m.t === 'room') {
+      const room = m.room;
+      if (!room) {
+        if (game.online) game.quitToMenu();
+        if (tab === 'room') show('modes');
+        return;
+      }
+      if (room.state === 'playing' || room.state === 'ended') {
+        if (!game.online && game.state === 'menu') {
+          menu.style.display = 'none';
+          game.enterOnline();
+        }
+      } else if (room.state === 'lobby') {
+        if (game.online) game.backToRoom();
+        if (game.state === 'menu') show('room');
+      }
+      if (tab === 'room') renderRoom();
+    }
+  });
+  net.onStatusChange((st, detail) => {
+    if (detail) netMsg = detail;
+    if (st === 'error' && game.online) {
+      game.quitToMenu();
+      game.hud.showToast('Connexion au serveur perdue.', 3);
+    }
+    const el = root.querySelector('#net-st');
+    if (el) {
+      el.textContent = statusText();
+      el.className = `net-st ${st}`;
+    }
+    if (tab === 'modes' && detail) renderModePanel();
+  });
+  game.onRoomMenu = () => show('room');
+
+    // ---------------------------------------------------------------- Arsenal
   let aCat: string = 'all';
   let aSel = 'vk7';
   let aCompare: string | null = null;
@@ -307,6 +456,9 @@ export function mountUi(root: HTMLElement, game: Game) {
   }
   q('#p-resume').onclick = () => game.resume();
   q('#p-quit').onclick = () => game.quitToMenu();
+  game.onStateChangeExtra = (st) => {
+    if (st === 'paused') q('#p-quit').textContent = game.online ? 'Quitter la partie' : 'Quitter au menu';
+  };
 
   // ---------------------------------------------------------------- Skins
   const thumbs = new Map<string, string>();

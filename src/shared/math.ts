@@ -90,3 +90,24 @@ export function aabbOverlap(a: AABB, b: AABB): boolean {
     a.min[2] < b.max[2] && a.max[2] > b.min[2]
   );
 }
+
+/** Perturbe une direction dans un cône (plombs de fusil à pompe). */
+export function jitter(d: V3, cone: number): V3 {
+  const r = cone * Math.sqrt(Math.random());
+  const a = Math.random() * Math.PI * 2;
+  // Base orthonormée autour de d
+  const up: V3 = Math.abs(d[1]) < 0.95 ? [0, 1, 0] : [1, 0, 0];
+  const ux = d[1] * up[2] - d[2] * up[1];
+  const uy = d[2] * up[0] - d[0] * up[2];
+  const uz = d[0] * up[1] - d[1] * up[0];
+  const ul = Math.hypot(ux, uy, uz) || 1;
+  const u: V3 = [ux / ul, uy / ul, uz / ul];
+  const v: V3 = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]];
+  const cx = Math.cos(a) * r;
+  const cy = Math.sin(a) * r;
+  const x = d[0] + u[0] * cx + v[0] * cy;
+  const y = d[1] + u[1] * cx + v[1] * cy;
+  const z = d[2] + u[2] * cx + v[2] * cy;
+  const l = Math.hypot(x, y, z);
+  return [x / l, y / l, z / l];
+}

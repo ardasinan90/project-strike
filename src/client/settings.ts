@@ -21,6 +21,8 @@ export interface Settings {
   /** Accessibilité */
   crosshairColor: string;
   reduceMotion: boolean;
+  /** Adresse du serveur multijoueur (wss://…). */
+  serverUrl: string;
 }
 
 const KEY = 'project-strike.settings.v1';
@@ -28,6 +30,14 @@ const KEY = 'project-strike.settings.v1';
 export const isTouchDevice = () =>
   typeof window !== 'undefined' &&
   (window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window);
+
+/** Serveur par défaut : celui configuré à la construction, sinon le serveur local en développement. */
+export function defaultServerUrl(): string {
+  const built = (import.meta as any).env?.VITE_SERVER_URL as string | undefined;
+  if (built) return built;
+  if (typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return 'ws://localhost:8080';
+  return '';
+}
 
 export function defaultSettings(): Settings {
   const touch = isTouchDevice();
@@ -47,6 +57,7 @@ export function defaultSettings(): Settings {
     showFps: false,
     crosshairColor: '#7dfc6a',
     reduceMotion: false,
+    serverUrl: defaultServerUrl(),
   };
 }
 
@@ -54,7 +65,11 @@ export function loadSettings(): Settings {
   const d = defaultSettings();
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return { ...d, ...JSON.parse(raw) };
+    if (raw) {
+      const saved = { ...d, ...JSON.parse(raw) };
+      if (!saved.serverUrl) saved.serverUrl = d.serverUrl;
+      return saved;
+    }
   } catch {
     /* stockage indisponible : on garde les valeurs par défaut */
   }

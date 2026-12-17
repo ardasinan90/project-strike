@@ -5,6 +5,7 @@
  */
 import { MAP_BOXES, SITES, MAP_BOUNDS } from '../shared/mapData';
 import type { V3 } from '../shared/math';
+import type { RoomInfo } from '../shared/net';
 
 export interface Stats {
   kills: number;
@@ -69,7 +70,8 @@ export class Hud {
       <div class="h-toast"></div>
       <div class="h-reward"></div>
       <div class="h-level"></div>
-      <div class="h-board" hidden></div>`;
+      <div class="h-board" hidden></div>
+      <div class="h-end" hidden></div>`;
     parent.appendChild(this.root);
     this.ch = $(this.root, '.h-ch');
     this.hp = $(this.root, '.h-hp b');
@@ -223,6 +225,47 @@ export class Hud {
     ];
     this.board.innerHTML = `<h3>Tableau des scores</h3><p class="sub">Statistiques locales de cette session (non sauvegardées en ligne).</p>
       <dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+  }
+
+  /** Bandeau du haut en ligne : nom du meneur adverse et objectif ; null = hors ligne. */
+  setOnline(info: { leader: string; target: number } | null) {
+    const foe = this.root.querySelector('.h-team.foe .lbl') as HTMLElement;
+    const mode = this.root.querySelector('.h-timer .m') as HTMLElement;
+    if (!info) {
+      foe.textContent = 'Mannequin';
+      mode.textContent = 'Duel d’entraînement';
+      this.root.classList.remove('online');
+      return;
+    }
+    this.root.classList.add('online');
+    if (foe.textContent !== info.leader) foe.textContent = info.leader;
+    const m = `Deathmatch · premier à ${info.target}`;
+    if (mode.textContent !== m) mode.textContent = m;
+  }
+
+  /** Tableau des scores en ligne (Tab). */
+  showRoomBoard(on: boolean, room: RoomInfo, me: number) {
+    this.board.hidden = !on;
+    if (!on) return;
+    const rows = [...room.players].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
+    this.board.innerHTML = `<h3>Deathmatch</h3><p class="sub">Salle ${room.code} · premier à ${room.rules.killTarget} éliminations · scores validés par le serveur</p>
+      <table class="rb"><thead><tr><th>Joueur</th><th>É</th><th>M</th><th>Ping</th></tr></thead><tbody>${rows.map((r) =>
+        `<tr class="${r.id === me ? 'mine' : ''}${r.connected ? '' : ' off'}"><td></td><td>${r.kills}</td><td>${r.deaths}</td><td>${r.connected ? r.ping : '—'}</td></tr>`).join('')}</tbody></table>`;
+    this.board.querySelectorAll('tbody td:first-child').forEach((td, i) => (td.textContent = rows[i].name + (rows[i].connected ? '' : ' (déconnecté)')));
+  }
+
+  /** Écran de fin de partie (quelques secondes). */
+  showEnd(title: string, sub: string, room: RoomInfo, me: number, foot: string) {
+    const el = this.root.querySelector('.h-end') as HTMLElement;
+    const rows = [...room.players].sort((a, b) => b.kills - a.kills);
+    el.innerHTML = `<h2></h2><p class="sub"></p><table class="rb"><thead><tr><th>#</th><th>Joueur</th><th>É</th><th>M</th></tr></thead><tbody>${rows.map((r, i) =>
+      `<tr class="${r.id === me ? 'mine' : ''}"><td>${i + 1}</td><td></td><td>${r.kills}</td><td>${r.deaths}</td></tr>`).join('')}</tbody></table><p class="foot"></p>`;
+    (el.querySelector('h2') as HTMLElement).textContent = title;
+    (el.querySelector('.sub') as HTMLElement).textContent = sub;
+    (el.querySelector('.foot') as HTMLElement).textContent = foot;
+    el.querySelectorAll('tbody td:nth-child(2)').forEach((td, i) => (td.textContent = rows[i].name));
+    el.hidden = false;
+    setTimeout(() => (el.hidden = true), 11000);
   }
 
   /** Mise à jour par image : animations temporisées et mini-carte. */

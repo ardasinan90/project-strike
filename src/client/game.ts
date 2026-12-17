@@ -7,7 +7,7 @@
  */
 import * as THREE from 'three';
 import { SOLIDS, SPAWN_ATTACK, DUEL_SPOTS } from '../shared/mapData';
-import { V3, rayAABB, DEG, dirFromAngles } from '../shared/math';
+import { V3, rayAABB, DEG, dirFromAngles, jitter } from '../shared/math';
 import { computeDamage, applyDamage } from '../shared/damage';
 import { tryFire, startReload, isReloading, chargeProgress } from '../shared/weaponState';
 import { HitZone } from '../shared/weapons';
@@ -18,6 +18,9 @@ import { createCharacter, Character, DUMMY_LOOK } from './render/character';
 import { Lobby } from './render/lobby';
 import { ProfileStore } from './profile';
 import { BuyMenu } from './buyMenu';
+import { NetClient } from './net/client';
+import { OnlineSession } from './net/online';
+import type { RoomInfo } from '../shared/net';
 import { BuyState, newBuyState, buyWeapon, ECONOMY } from '../shared/economy';
 import { lookFor } from './skins';
 import { Player } from './player';
@@ -41,27 +44,6 @@ export interface TrainingOptions {
 const MAX_RANGE = 200;
 
 /** Convertit un champ de vision horizontal (référence 16:9) en vertical. */
-/** Perturbe une direction dans un cône (plombs de fusil à pompe). */
-function jitter(d: V3, cone: number): V3 {
-  const r = cone * Math.sqrt(Math.random());
-  const a = Math.random() * Math.PI * 2;
-  // Base orthonormée autour de d
-  const up: V3 = Math.abs(d[1]) < 0.95 ? [0, 1, 0] : [1, 0, 0];
-  const ux = d[1] * up[2] - d[2] * up[1];
-  const uy = d[2] * up[0] - d[0] * up[2];
-  const uz = d[0] * up[1] - d[1] * up[0];
-  const ul = Math.hypot(ux, uy, uz) || 1;
-  const u: V3 = [ux / ul, uy / ul, uz / ul];
-  const v: V3 = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]];
-  const cx = Math.cos(a) * r;
-  const cy = Math.sin(a) * r;
-  const x = d[0] + u[0] * cx + v[0] * cy;
-  const y = d[1] + u[1] * cx + v[1] * cy;
-  const z = d[2] + u[2] * cx + v[2] * cy;
-  const l = Math.hypot(x, y, z);
-  return [x / l, y / l, z / l];
-}
-
 const vfovFromH = (h: number) => (2 * Math.atan(Math.tan((h * DEG) / 2) / (16 / 9))) / DEG;
 
 export class Game {
@@ -104,6 +86,17 @@ export class Game {
   private tmpV = new THREE.Vector3();
   private camPos = new THREE.Vector3();
   onStateChange: ((s: GameState) => void) | null = null;
+  /** Connexion au serveur et partie en ligne en cours (null = hors ligne). */
+  net = new NetClient();
+  online: OnlineSession | null = null;
+  private onlineLoadout: { primary: string | null; secondary: string } = { primary: 'vk7', secondary: 'p9' };
+  onRoomMenu: (() => void) | null = null;
+  onStateChangeExtra: ((s: GameState) => void) | null = null;
+
+  /** Horloge du jeu (s). */
+  get time() {
+    return this.now;
+  }
 
   constructor(private container: HTMLElement, public settings: Settings) {
     this.renderer = new THREE.WebGLRenderer({
@@ -209,6 +202,7 @@ export class Game {
     this.hud.show(s !== 'menu');
     this.touch.show(this.touchMode && inGame);
     this.onStateChange?.(s);
+    this.onStateChangeExtra?.(s);
   }
 
   /** Démarre un nouveau duel (depuis un geste utilisateur). */
@@ -243,17 +237,21 @@ export class Game {
     this.buyMenu.open({
       state: st,
       seconds: timed ? ECONOMY.buyPhaseSeconds : null,
-      title: timed ? 'Phase d’achat · manche simulée' : 'Armurerie · test des armes',
+      title: this.online ? 'Armurerie · Deathmatch' : timed ? 'Phase d’achat · manche simulée' : 'Armurerie · test des armes',
       onSound: (k) => (k === 'buy' ? this.sfx.reload(0.4) : k === 'error' ? this.sfx.empty() : this.sfx.ui()),
       onDone: (done, timedOut) => {
         this.player.setLoadout(done.primary?.id ?? null, done.secondary.id, this.now);
         this.viewmodel.setWeapon(this.player.def.id);
+        if (this.online) {
+          this.onlineLoadout = { primary: done.primary?.id ?? null, secondary: done.secondary.id };
+          this.online.sendLoadout(this.onlineLoadout.primary, this.onlineLoadout.secondary);
+        }
         if (timedOut) {
           this.setState('paused');
           this.hud.showToast('Fin de la phase d’achat', 2);
         } else {
           this.resume();
-          this.hud.showToast(st.unlimited ? 'B : rouvrir l’armurerie' : 'Éliminez le mannequin.', 2.5);
+          this.hud.showToast(this.online ? 'Nouvel équipement : à la prochaine apparition s’il ne s’applique pas tout de suite' : st.unlimited ? 'B : rouvrir l’armurerie' : 'Éliminez le mannequin.', 2.5);
         }
       },
     });
@@ -284,9 +282,79 @@ export class Game {
   }
 
   quitToMenu() {
+    if (this.online) {
+      this.net.send({ t: 'leave' });
+      this.online.dispose();
+      this.online = null;
+      this.hud.setOnline(null);
+    }
     this.endSession();
     this.desktop.unlock();
     this.setState('menu');
+  }
+
+  // ------------------------------------------------------------------ En ligne
+  /** Entre dans la partie en ligne de la salle courante (appelé depuis un geste utilisateur). */
+  enterOnline() {
+    if (this.online) return;
+    this.sfx.unlock();
+    this.endSession();
+    this.profile.startSession();
+    this.inSession = true;
+    this.stats = emptyStats();
+    this.elapsed = 0;
+    this.effects.clearDecals();
+    this.online = new OnlineSession(this, this.net);
+    this.player.health.dead = true; // en attente de l'apparition décidée par le serveur
+    this.player.setLoadout(this.onlineLoadout.primary, this.onlineLoadout.secondary, this.now);
+    const st = newBuyState(0, true);
+    if (this.onlineLoadout.primary) buyWeapon(st, this.onlineLoadout.primary);
+    if (this.onlineLoadout.secondary !== 'p9') buyWeapon(st, this.onlineLoadout.secondary);
+    this.openBuy(st);
+  }
+
+  onLocalDeath(killer?: string) {
+    const p = this.player;
+    if (p.health.dead) return;
+    p.health.dead = true;
+    p.health.hp = 0;
+    this.effects.laser(null, null, 0);
+    this.hud.showToast(killer ? `Éliminé par ${killer} · réapparition dans 3 s` : 'Éliminé · réapparition dans 3 s', 2.5);
+    if (this.state === 'playing') this.setState('dead');
+  }
+
+  onLocalSpawn(pos: V3, yaw: number) {
+    this.player.spawn({ pos: [pos[0], pos[1] - 0.05, pos[2]], yaw, name: '' }, this.now);
+    this.viewmodel.setWeapon(this.player.def.id);
+    if (this.state === 'dead') this.setState('playing');
+  }
+
+  onMatchEnd(winner: number | null, room: RoomInfo) {
+    const rows = [...room.players].sort((a, b) => b.kills - a.kills);
+    const w = rows.find((r) => r.id === winner);
+    const mine = winner === this.net.id;
+    this.hud.showEnd(mine ? 'Victoire' : 'Fin de la partie', w ? `${mine ? 'Vous gagnez' : `${w.name} gagne`} avec ${w.kills} éliminations` : '', room, this.net.id,
+      room.kind === 'public' ? 'Nouvelle partie dans quelques secondes…' : 'Retour au salon dans quelques secondes…');
+  }
+
+  /** La salle privée est revenue au salon : on quitte la partie sans quitter la salle. */
+  backToRoom() {
+    if (!this.online) return;
+    this.online.dispose();
+    this.online = null;
+    this.hud.setOnline(null);
+    this.endSession();
+    this.desktop.unlock();
+    this.setState('menu');
+    this.onRoomMenu?.();
+  }
+
+  showDamageNumber(at: V3, dmg: number, head: boolean) {
+    const sp = this.tmpV.set(at[0], at[1], at[2]).project(this.camera);
+    if (sp.z < 1) {
+      const r = this.renderer.domElement.getBoundingClientRect();
+      this.hud.damageNumber((sp.x * 0.5 + 0.5) * r.width, (-sp.y * 0.5 + 0.5) * r.height, dmg, head);
+    }
   }
 
   // ------------------------------------------------------------------ Boucle
@@ -330,7 +398,7 @@ export class Game {
     }
 
     if (this.state === 'dead') {
-      if (this.now >= this.respawnAt) {
+      if (!this.online && this.now >= this.respawnAt) {
         p.spawn(SPAWN_ATTACK, this.now);
         this.viewmodel.setWeapon(p.def.id);
         this.protectedUntil = this.now + 2;
@@ -348,6 +416,7 @@ export class Game {
       }
 
       p.update(dt, this.now, inp);
+      this.online?.record(dt, inp);
       if (p.landed) this.sfx.land();
       if (p.stepped) this.sfx.step();
 
@@ -374,6 +443,14 @@ export class Game {
         this.effects.laser([m.x, m.y, m.z], [eye[0] + d[0] * hit.t, eye[1] + d[1] * hit.t, eye[2] + d[2] * hit.t], charge);
       } else this.effects.laser(null, null, 0);
       this.hud.setCharge(charge);
+    }
+
+    if (this.online) {
+      this.online.update(dt);
+      this.updateCamera(dt);
+      this.dummyChar.setVisible(false);
+      this.updateHud(dt);
+      return;
     }
 
     // Mannequin
@@ -417,6 +494,19 @@ export class Game {
     const pellets = def.pellets ?? 1;
     const dirs: V3[] = pellets === 1 ? [aim] : Array.from({ length: pellets }, () => jitter(aim, def.pelletSpread ?? 0.06));
     const muzzle = this.muzzleWorld();
+    if (this.online) {
+      // En ligne : affichage immédiat du tir ; touches et dégâts décidés par le serveur.
+      const boxes = this.online.remoteBoxes();
+      for (const dir of dirs) {
+        let t = this.resolveShot(origin, dir, tStart).t;
+        for (const hb of boxes) {
+          const h = rayAABB(origin, dir, hb.box, tStart, t);
+          if (h && h.t < t) t = h.t;
+        }
+        if (pellets === 1 || Math.random() < 0.5) this.effects.tracer(muzzle, [origin[0] + dir[0] * t, origin[1] + dir[1] * t, origin[2] + dir[2] * t]);
+      }
+      return;
+    }
     let total = 0;
     let anyHead = false;
     let lastEnd: V3 | null = null;
@@ -546,6 +636,12 @@ export class Game {
     cam.fov = vfovFromH(hfov);
     cam.updateProjectionMatrix();
     const eye = p.eye();
+    if (this.online) {
+      // Lissage visuel des corrections de position envoyées par le serveur.
+      eye[0] += this.online.corr.x;
+      eye[1] += this.online.corr.y;
+      eye[2] += this.online.corr.z;
+    }
     const yaw = p.aimYaw();
     const pitch = p.aimPitch();
     cam.rotation.set(pitch, yaw, 0);
@@ -618,9 +714,16 @@ export class Game {
     this.hud.setCrosshair(p.spread(), this.camera.fov, h, !p.sprinting && p.adsBlend < 0.6 && !p.health.dead);
     this.hud.setHealth(p.health.hp);
     this.hud.setAmmo(w.def.name, w.mag, w.def.magSize, w.reserve, reload);
-    this.hud.setScore(this.stats.kills, this.stats.deaths, this.elapsed);
+    if (this.online && this.net.room) {
+      const room = this.net.room;
+      const others = room.players.filter((x) => x.id !== this.net.id).sort((a, b) => b.kills - a.kills);
+      const left = Math.max(0, room.endsAt - this.net.serverNow());
+      this.hud.setOnline({ leader: others[0]?.name ?? 'En attente de joueurs', target: room.rules.killTarget });
+      this.hud.setScore(room.players.find((x) => x.id === this.net.id)?.kills ?? 0, others[0]?.kills ?? 0, left);
+    } else this.hud.setScore(this.stats.kills, this.stats.deaths, this.elapsed);
     this.hud.setFps(this.settings.showFps ? this.fpsText : null);
-    this.hud.showBoard(this.input.scoreboard, this.stats, this.elapsed);
+    if (this.online && this.net.room) this.hud.showRoomBoard(this.input.scoreboard, this.net.room, this.net.id);
+    else this.hud.showBoard(this.input.scoreboard, this.stats, this.elapsed);
     this.hud.tick(dt, { pos: p.body.pos, yaw: p.yaw }, { pos: this.dummy.body.pos, alive: !this.dummy.health.dead });
   }
 

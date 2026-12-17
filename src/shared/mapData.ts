@@ -137,3 +137,19 @@ export const DUEL_SPOTS: Spot[] = [
   { pos: [31, 0, 6], yaw: 0, name: 'Longue B' },
   { pos: [0, 0, -9], yaw: 0, name: 'Cour nord' },
 ];
+
+/** Points d'apparition du Deathmatch : répartis sur toute la carte. */
+export const DM_SPAWNS: Spot[] = [
+  { pos: [0, 0, 29], yaw: 0, name: 'Départ sud' },
+  { pos: [0, 0, -29], yaw: Math.PI, name: 'Départ nord' },
+  { pos: [-33, 0, 20], yaw: 0, name: 'Longue A sud' },
+  { pos: [33, 0, 20], yaw: 0, name: 'Longue B sud' },
+  { pos: [-27, 0, -26], yaw: Math.PI / 2, name: 'Site A' },
+  { pos: [31, 1.6, -27], yaw: -Math.PI / 2, name: 'Plateforme B' },
+  { pos: [-33, 0, -6], yaw: 0, name: 'Entrée A' },
+  { pos: [33, 0, -2], yaw: 0, name: 'Entrée B' },
+  { pos: [0, 0, 8], yaw: Math.PI, name: 'Mid' },
+  { pos: [-12, 0, -9], yaw: -Math.PI / 2, name: 'Cour ouest' },
+  { pos: [12, 0, -9], yaw: Math.PI / 2, name: 'Cour est' },
+  { pos: [-14, 0, 27], yaw: 0, name: 'Départ ouest' },
+];

@@ -9,6 +9,7 @@ import { Body, moveAndCollide } from '../shared/collision';
 import { HealthState } from '../shared/damage';
 import { HitZone } from '../shared/weapons';
 import { DUEL_SPOTS, Spot } from '../shared/mapData';
+import { bodyHitboxes } from '../shared/hitboxes';
 import { MOVE, BODY } from '../shared/constants';
 import type { DummyMode } from './settings';
 
@@ -55,12 +56,7 @@ export class Dummy {
 
   /** Boîtes de touche (tête, torse, jambes), légèrement généreuses pour compenser la rotation. */
   hitboxes(): Array<{ zone: HitZone; box: AABB }> {
-    const [x, y, z] = this.body.pos;
-    return [
-      { zone: 'head', box: { min: [x - 0.15, y + 1.5, z - 0.15], max: [x + 0.15, y + 1.82, z + 0.15] } },
-      { zone: 'body', box: { min: [x - 0.27, y + 0.86, z - 0.24], max: [x + 0.27, y + 1.5, z + 0.24] } },
-      { zone: 'legs', box: { min: [x - 0.24, y, z - 0.18], max: [x + 0.24, y + 0.86, z + 0.18] } },
-    ];
+    return bodyHitboxes(this.body.pos);
   }
 
   eye(): V3 {

@@ -14,14 +14,14 @@ export interface ModeInfo {
   color: string;
 }
 
-const SERVER = 'Nécessite le serveur multijoueur, qui n’est pas encore en ligne. Ce mode ouvrira avec le salon multijoueur.';
+const ROUNDS = 'Les manches 5 contre 5 avec économie arrivent à l’étape suivante. Le Deathmatch et les parties personnalisées sont déjà jouables en ligne.';
 
 export const MODES: ModeInfo[] = [
-  { id: 'competitive', name: 'Compétitif', tagline: 'Attaque / défense, manches et classement', players: '5 contre 5', duration: '≈ 35 min · 13 manches gagnantes', available: false, lockReason: SERVER, color: '#e8251a' },
-  { id: 'quick', name: 'Partie rapide', tagline: 'Règles classiques, sans classement', players: '5 contre 5', duration: '≈ 20 min · 7 manches gagnantes', available: false, lockReason: SERVER, color: '#3d8bff' },
-  { id: 'deathmatch', name: 'Deathmatch', tagline: 'Chacun pour soi, réapparition rapide', players: 'Jusqu’à 10 joueurs', duration: '10 min ou 40 éliminations', available: false, lockReason: SERVER, color: '#ff8a1a' },
+  { id: 'competitive', name: 'Compétitif', tagline: 'Attaque / défense, manches et classement', players: '5 contre 5', duration: '≈ 35 min · 13 manches gagnantes', available: false, lockReason: ROUNDS, color: '#e8251a' },
+  { id: 'quick', name: 'Partie rapide', tagline: 'Règles classiques, sans classement', players: '5 contre 5', duration: '≈ 20 min · 7 manches gagnantes', available: false, lockReason: ROUNDS, color: '#3d8bff' },
+  { id: 'deathmatch', name: 'Deathmatch', tagline: 'Chacun pour soi, réapparition rapide, en ligne', players: 'Jusqu’à 10 joueurs', duration: '10 min ou 30 éliminations', available: true, color: '#ff8a1a' },
   { id: 'training', name: 'Entraînement', tagline: 'Stand de tir, mannequins et test des 31 armes', players: 'Solo · hors ligne', duration: 'Sans limite', available: true, color: '#7dfc6a' },
-  { id: 'custom', name: 'Personnalisée', tagline: 'Salle privée avec code, carte et règles au choix', players: '2 à 10 joueurs', duration: 'Au choix', available: false, lockReason: SERVER, color: '#a66bff' },
+  { id: 'custom', name: 'Personnalisée', tagline: 'Salle privée avec code, règles au choix', players: '2 à 10 joueurs', duration: '5 à 15 min', available: true, color: '#a66bff' },
 ];
 
 /** Illustration propre à chaque mode (scène stylisée en SVG). */
