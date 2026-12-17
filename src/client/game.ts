@@ -14,9 +14,10 @@ import { HitZone } from '../shared/weapons';
 import { buildWorld, WorldScene } from './render/world';
 import { Viewmodel } from './render/viewmodel';
 import { Effects } from './render/effects';
-import { createCharacter, Character, PLAYER_LOOK, DUMMY_LOOK } from './render/character';
+import { createCharacter, Character, DUMMY_LOOK } from './render/character';
 import { Lobby } from './render/lobby';
 import { ProfileStore } from './profile';
+import { lookFor } from './skins';
 import { Player } from './player';
 import { Dummy } from './dummy';
 import { Hud, Stats, emptyStats } from './hud';
@@ -86,9 +87,10 @@ export class Game {
     this.world = buildWorld(this.renderer, settings.quality);
     this.effects = new Effects(this.world.scene);
 
-    this.playerChar = createCharacter(PLAYER_LOOK);
+    this.playerChar = createCharacter(lookFor(this.profile.data.equipped));
     this.dummyChar = createCharacter(DUMMY_LOOK);
-    this.lobby = new Lobby(PLAYER_LOOK);
+    this.lobby = new Lobby(lookFor(this.profile.data.equipped));
+    this.viewmodel.setColors(lookFor(this.profile.data.equipped).suit, lookFor(this.profile.data.equipped).accent);
     this.bindLobbyDrag();
     this.world.scene.add(this.playerChar.root, this.dummyChar.root);
 
@@ -134,6 +136,16 @@ export class Game {
     this.camera.updateProjectionMatrix();
     this.viewmodel.setAspect(w / h);
     this.lobby.resize(w, h);
+  }
+
+  /** Applique le skin équipé au personnage du joueur (vue TPS) et au lobby. */
+  applyEquippedSkin() {
+    const look = lookFor(this.profile.data.equipped);
+    this.world.scene.remove(this.playerChar.root);
+    this.playerChar = createCharacter(look);
+    this.world.scene.add(this.playerChar.root);
+    this.lobby.setLook(look);
+    this.viewmodel.setColors(look.suit, look.accent);
   }
 
   /** Glisser sur le lobby fait pivoter le personnage (souris ou doigt). */

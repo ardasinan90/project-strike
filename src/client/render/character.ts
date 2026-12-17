@@ -20,6 +20,16 @@ export interface CharacterLook {
   headgear: Headgear;
   mask: boolean;
   headphones: boolean;
+  /** Options des skins (toutes facultatives, purement visuelles). */
+  visor?: number; // visière intégrale de cette couleur
+  eyes?: number; // yeux lumineux (sous une capuche)
+  skull?: boolean; // masque intégral à motif de crâne
+  trim?: number; // renforts métalliques (ex. or)
+  heavy?: boolean; // épaulières et gantelets massifs
+  holo?: boolean; // éléments lumineux holographiques (scintillent)
+  horns?: boolean; // cornes sur le casque
+  pattern?: 'dragon' | 'circuit' | 'camo' | 'ember';
+  limbLights?: boolean; // bandes lumineuses sur bras et jambes
 }
 
 /** Compatibilité avec l'ancien format de couleurs. */
@@ -59,7 +69,23 @@ export function createCharacter(input: CharacterLook | CharacterColors): Charact
     accent: new THREE.MeshStandardMaterial({ color: look.accent, emissive: look.accent, emissiveIntensity: 1.8, roughness: 0.4 }),
     gun: new THREE.MeshStandardMaterial({ color: 0x1c1e22, roughness: 0.4, metalness: 0.65 }),
     gunMid: new THREE.MeshStandardMaterial({ color: 0x3c4047, roughness: 0.45, metalness: 0.5 }),
+    trim: new THREE.MeshStandardMaterial({ color: look.trim ?? look.armor, roughness: 0.3, metalness: 0.9 }),
+    plate: new THREE.MeshStandardMaterial({ color: look.armor, roughness: 0.45, metalness: 0.35 }),
   };
+  if (look.pattern) {
+    const tex = patternTexture(look.pattern, look.armor, look.trim ?? look.accent, look.accent);
+    M.plate.map = tex;
+    M.plate.color.setHex(0xffffff);
+    M.plate.emissiveMap = tex;
+    M.plate.emissive.setHex(look.pattern === 'camo' ? 0x000000 : 0xffffff);
+    M.plate.emissiveIntensity = 0.35;
+  }
+  if (look.holo) {
+    M.accent.transparent = true;
+    M.accent.opacity = 0.75;
+    M.accent.blending = THREE.AdditiveBlending;
+    M.accent.depthWrite = false;
+  }
   const meshes: THREE.Mesh[] = [];
   const add = (parent: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => {
     const m = new THREE.Mesh(geo, mat);
@@ -110,7 +136,7 @@ export function createCharacter(input: CharacterLook | CharacterColors): Charact
   const chest = add(chestGroup, cap(0.17, 0.26), M.suit, 0, 0.27, 0);
   chest.scale.set(1.05, 1, 0.72);
   // Gilet pare-balles : plaques avant/arrière, épaulières, poches, bandes lumineuses
-  add(chestGroup, box(0.36, 0.34, 0.07), M.armor, 0, 0.3, -0.115);
+  add(chestGroup, box(0.36, 0.34, look.heavy ? 0.1 : 0.07), M.plate, 0, 0.3, look.heavy ? -0.13 : -0.115);
   add(chestGroup, box(0.36, 0.36, 0.06), M.armor, 0, 0.3, 0.12);
   add(chestGroup, box(0.37, 0.06, 0.27), M.strap, 0, 0.14, 0); // ceinture du gilet
   for (const x of [-0.11, 0, 0.11]) add(chestGroup, box(0.085, 0.1, 0.05), M.strap, x, 0.17, -0.165);
@@ -118,8 +144,14 @@ export function createCharacter(input: CharacterLook | CharacterColors): Charact
   add(chestGroup, box(0.012, 0.16, 0.01), M.accent, -0.15, 0.32, -0.152);
   add(chestGroup, box(0.1, 0.06, 0.02), M.dark, 0.09, 0.4, -0.155); // insigne
   for (const side of [-1, 1]) {
-    const pad = add(chestGroup, sph(0.09), M.armor, side * 0.22, 0.47, 0);
-    pad.scale.set(1.1, 0.7, 1.15);
+    const pad = add(chestGroup, sph(0.09), look.trim ? M.trim : M.armor, side * 0.22, 0.47, 0);
+    pad.scale.set(1.1, 0.7, 1.15).multiplyScalar(look.heavy ? 1.4 : 1);
+  }
+  if (look.trim) {
+    // Liserés métalliques autour de la plaque avant
+    add(chestGroup, box(0.37, 0.025, 0.08), M.trim, 0, 0.475, -0.115);
+    add(chestGroup, box(0.37, 0.025, 0.08), M.trim, 0, 0.13, -0.115);
+    for (const x of [-0.18, 0.18]) add(chestGroup, box(0.025, 0.34, 0.08), M.trim, x, 0.3, -0.115);
   }
   add(chestGroup, cyl(0.07, 0.085, 0.07), M.suit, 0, 0.5, 0); // col
   // Sac à dos + antenne
@@ -135,14 +167,23 @@ export function createCharacter(input: CharacterLook | CharacterColors): Charact
   add(head, cyl(0.05, 0.055, 0.08), M.skin, 0, -0.02, 0); // cou
   const face = add(head, sph(0.105), M.skin, 0, 0.1, -0.005);
   face.scale.set(0.95, 1.12, 1);
-  add(head, sph(0.012), M.dark, -0.035, 0.12, -0.098); // yeux
-  add(head, sph(0.012), M.dark, 0.035, 0.12, -0.098);
+  const eyeMat = look.eyes !== undefined ? new THREE.MeshBasicMaterial({ color: look.eyes }) : M.dark;
+  add(head, sph(look.eyes !== undefined ? 0.016 : 0.012), eyeMat, -0.035, 0.12, -0.1); // yeux
+  add(head, sph(look.eyes !== undefined ? 0.016 : 0.012), eyeMat, 0.035, 0.12, -0.1);
   if (look.headgear === 'helmet') {
     const helm = add(head, new THREE.SphereGeometry(0.128, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), M.armor, 0, 0.11, 0);
     helm.scale.set(1, 1.05, 1.08);
     add(head, box(0.22, 0.035, 0.03), M.dark, 0, 0.12, -0.125); // rebord
     add(head, box(0.2, 0.04, 0.02), M.accent, 0, 0.165, -0.12); // visière lumineuse relevée
     add(head, box(0.05, 0.05, 0.05), M.dark, 0.11, 0.16, -0.03); // caméra/lampe
+    if (look.trim) add(head, box(0.235, 0.02, 0.035), M.trim, 0, 0.098, -0.125);
+    if (look.horns) {
+      for (const side of [-1, 1]) {
+        add(head, new THREE.ConeGeometry(0.025, 0.2, 8), M.trim, side * 0.09, 0.27, 0.04, -0.7, 0, side * -0.5);
+        add(head, new THREE.ConeGeometry(0.015, 0.1, 6), M.trim, side * 0.12, 0.2, 0.08, -1.1, 0, side * -0.9);
+      }
+      add(head, box(0.03, 0.08, 0.16), M.trim, 0, 0.24, 0.02); // crête
+    }
   } else if (look.headgear === 'hood') {
     const hood = add(head, new THREE.SphereGeometry(0.145, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.68), M.suit, 0, 0.1, 0.015);
     hood.scale.set(1, 1.12, 1.12);
@@ -152,6 +193,16 @@ export function createCharacter(input: CharacterLook | CharacterColors): Charact
   } else {
     const hair = add(head, new THREE.SphereGeometry(0.112, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), M.hair, 0, 0.12, 0.01);
     hair.scale.set(1.02, 1.1, 1.05);
+  }
+  if (look.visor !== undefined) {
+    // Visière intégrale incurvée couvrant le visage
+    const vm = new THREE.MeshStandardMaterial({ color: look.visor, emissive: look.visor, emissiveIntensity: 0.6, roughness: 0.1, metalness: 0.8 });
+    const visor = add(head, new THREE.CylinderGeometry(0.118, 0.118, 0.13, 20, 1, true, Math.PI * 0.62, Math.PI * 0.76), vm, 0, 0.09, 0.005);
+    void visor; // segment centré sur -Z (theta = π), donc déjà devant le visage
+  }
+  if (look.skull) {
+    const plane = add(head, new THREE.PlaneGeometry(0.2, 0.24), new THREE.MeshStandardMaterial({ map: skullTexture(), transparent: true, roughness: 0.6 }), 0, 0.09, -0.112);
+    plane.rotation.y = Math.PI; // le plan regarde vers -Z (devant le visage)
   }
   if (look.mask) {
     add(head, box(0.16, 0.08, 0.06), M.dark, 0, 0.05, -0.085);
@@ -186,6 +237,15 @@ export function createCharacter(input: CharacterLook | CharacterColors): Charact
   const foreL = limb(upperL, 0, -0.27, 0, 0.35, 0.05, 0.22, 0.048);
   add(foreL, sph(0.05), M.dark, 0, -0.32, 0);
   add(upperL, box(0.1, 0.02, 0.1), M.accent, 0, -0.1, 0);
+  if (look.heavy) {
+    add(foreR, box(0.12, 0.16, 0.12), M.trim, 0, -0.17, 0);
+    add(foreL, box(0.12, 0.16, 0.12), M.trim, 0, -0.17, 0);
+  }
+  if (look.limbLights) {
+    add(upperR, box(0.012, 0.18, 0.012), M.accent, 0.055, -0.15, -0.02);
+    add(foreL, box(0.012, 0.18, 0.012), M.accent, -0.05, -0.15, -0.02);
+    for (const k of knees) add(k, box(0.012, 0.25, 0.012), M.accent, 0.065, -0.22, -0.05);
+  }
 
   const rifle = new THREE.Group();
   rifle.position.set(0.09, -0.08, -0.38);
@@ -241,6 +301,7 @@ export function createCharacter(input: CharacterLook | CharacterColors): Charact
         knees[0].rotation.x = 0.9;
         knees[1].rotation.x = 0.3;
       }
+      if (look.holo) M.accent.opacity = 0.55 + Math.sin(t * 9) * 0.15 + (Math.random() < 0.03 ? -0.4 : 0);
       flashT = Math.max(0, flashT - dt);
       (flashMesh.material as THREE.MeshBasicMaterial).opacity = flashT > 0 ? 1 : 0;
       flashMesh.rotation.z = Math.random() * Math.PI;
@@ -281,3 +342,109 @@ export const DUMMY_LOOK: CharacterLook = {
   mask: false,
   headphones: false,
 };
+
+/** Motifs peints sur la plaque de poitrine (canvas, aucun fichier). */
+function patternTexture(kind: 'dragon' | 'circuit' | 'camo' | 'ember', base: number, line: number, glow: number): THREE.Texture {
+  const n = 128;
+  const c = document.createElement('canvas');
+  c.width = c.height = n;
+  const g = c.getContext('2d')!;
+  const hex = (v: number) => `#${v.toString(16).padStart(6, '0')}`;
+  g.fillStyle = hex(base);
+  g.fillRect(0, 0, n, n);
+  if (kind === 'dragon') {
+    // Écailles dorées en quinconce + silhouette de dragon stylisée
+    g.strokeStyle = hex(line);
+    g.lineWidth = 2;
+    for (let y = 0; y < n + 12; y += 12)
+      for (let x = (y / 12) % 2 ? 6 : 0; x < n + 12; x += 12) {
+        g.beginPath();
+        g.arc(x, y, 6, 0, Math.PI);
+        g.stroke();
+      }
+    g.fillStyle = hex(line);
+    g.beginPath();
+    g.moveTo(64, 18); g.lineTo(84, 40); g.lineTo(76, 44); g.lineTo(92, 70); g.lineTo(70, 60);
+    g.lineTo(64, 104); g.lineTo(58, 60); g.lineTo(36, 70); g.lineTo(52, 44); g.lineTo(44, 40);
+    g.closePath();
+    g.fill();
+  } else if (kind === 'circuit') {
+    g.strokeStyle = hex(glow);
+    g.lineWidth = 2;
+    let seed = 3;
+    const r = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
+    for (let i = 0; i < 14; i++) {
+      let x = r() * n;
+      let y = r() * n;
+      g.beginPath();
+      g.moveTo(x, y);
+      for (let k = 0; k < 3; k++) {
+        if (r() < 0.5) x += (r() - 0.5) * 60;
+        else y += (r() - 0.5) * 60;
+        g.lineTo(x, y);
+      }
+      g.stroke();
+      g.fillStyle = hex(glow);
+      g.fillRect(x - 2, y - 2, 4, 4);
+    }
+  } else if (kind === 'camo') {
+    const tones = ['#3f4a2c', '#2b3220', '#5a5f3a', '#1e2318'];
+    let seed = 11;
+    const r = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
+    for (let i = 0; i < 40; i++) {
+      g.fillStyle = tones[i % tones.length];
+      g.beginPath();
+      g.ellipse(r() * n, r() * n, 6 + r() * 16, 4 + r() * 10, r() * 3, 0, Math.PI * 2);
+      g.fill();
+    }
+  } else {
+    // ember : fissures incandescentes
+    g.strokeStyle = hex(glow);
+    g.lineWidth = 2.5;
+    let seed = 5;
+    const r = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
+    for (let i = 0; i < 9; i++) {
+      let x = r() * n;
+      let y = 0;
+      g.beginPath();
+      g.moveTo(x, y);
+      while (y < n) {
+        x += (r() - 0.5) * 24;
+        y += 10 + r() * 14;
+        g.lineTo(x, y);
+      }
+      g.stroke();
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+let skullTex: THREE.Texture | null = null;
+function skullTexture(): THREE.Texture {
+  if (skullTex) return skullTex;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 154;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#e8e6df';
+  g.beginPath();
+  g.ellipse(64, 66, 54, 62, 0, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = '#121214';
+  g.beginPath();
+  g.ellipse(40, 66, 16, 18, 0.2, 0, Math.PI * 2);
+  g.ellipse(88, 66, 16, 18, -0.2, 0, Math.PI * 2);
+  g.fill();
+  g.beginPath();
+  g.moveTo(64, 86); g.lineTo(56, 104); g.lineTo(72, 104);
+  g.closePath();
+  g.fill();
+  g.fillRect(34, 116, 60, 18);
+  g.fillStyle = '#e8e6df';
+  for (let x = 38; x < 92; x += 9) g.fillRect(x, 118, 6, 14);
+  skullTex = new THREE.CanvasTexture(c);
+  skullTex.colorSpace = THREE.SRGBColorSpace;
+  return skullTex;
+}

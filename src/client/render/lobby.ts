@@ -184,6 +184,19 @@ export class Lobby {
     });
   }
 
+  /** Remplace l'apparence du personnage affiché (aperçu d'un skin). */
+  setLook(look: CharacterLook) {
+    const old = this.character.root;
+    this.turntable.remove(old);
+    old.traverse((o: THREE.Object3D) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh) m.geometry.dispose();
+    });
+    this.character = createCharacter(look);
+    this.character.setIdle(true);
+    this.turntable.add(this.character.root);
+  }
+
   /** Glisser horizontalement fait pivoter le personnage. */
   drag(dxPx: number) {
     this.spinVel = dxPx * 0.012;

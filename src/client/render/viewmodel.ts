@@ -115,6 +115,8 @@ export class Viewmodel {
   private pos = new THREE.Vector3();
   private sprintBlend = 0;
 
+  private mats: Record<'dark' | 'mid' | 'accent' | 'glove' | 'sleeve', THREE.MeshStandardMaterial>;
+
   constructor() {
     const mats = {
       dark: new THREE.MeshStandardMaterial({ color: 0x1f2226, roughness: 0.45, metalness: 0.6 }),
@@ -123,6 +125,7 @@ export class Viewmodel {
       glove: new THREE.MeshStandardMaterial({ color: 0x2b2b2b, roughness: 0.9 }),
       sleeve: new THREE.MeshStandardMaterial({ color: 0x3d4a3a, roughness: 0.95 }),
     };
+    this.mats = mats;
     this.guns = { vk7: buildRifle(mats), p9: buildPistol(mats) };
     for (const k in this.guns) {
       this.guns[k].group.visible = k === this.current;
@@ -138,6 +141,13 @@ export class Viewmodel {
     );
     this.flashLight = new THREE.PointLight(0xffb060, 0, 1.5);
     this.scene.add(this.flash, this.flashLight);
+  }
+
+  /** Couleurs de manches et de bande lumineuse selon le skin équipé. */
+  setColors(sleeve: number, accent: number) {
+    this.mats.sleeve.color.setHex(sleeve);
+    this.mats.accent.color.setHex(accent);
+    this.mats.accent.emissive.setHex(accent);
   }
 
   setWeapon(id: string) {

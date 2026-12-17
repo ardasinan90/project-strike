@@ -6,13 +6,14 @@
 |---|---|
 | 1. Diagnostic | Fait (voir plus bas) |
 | 2. Accueil et lobby 3D | **Fait** : personnage animé (respiration, regard), décor nocturne, éclairage de scène, poussières, caméra cinématique, rotation au doigt/souris ; barre niveau/XP/crédits/cristaux, notifications ; profil réel ; paramètres en 6 onglets, 4 niveaux graphiques |
+| Skins de personnage | **Fait** : 10 skins cosmétiques (Shadow, Phoenix, Frost, Cyber, Ghost, Viper, Titan, Spectre, Elite, Dragon), images générées depuis les modèles 3D, aperçu 3D, achat en crédits avec confirmation, équipement, inventaire sauvegardé. Aucun effet sur le gameplay (vérifié par test). |
 | 3. Agents (12) | À faire — le modèle de personnage accepte déjà plusieurs apparences |
 | 4. Arsenal (100 armes) | À faire |
 | 5. Cartes (6 environnements) | À faire |
 | 6. HUD et interfaces | Partiel : gains d'XP et passage de niveau animés |
 | 7. Boutique, inventaire | À faire — les monnaies existent déjà |
 | 8. Optimisation | Continue |
-| 9. Tests | 20 tests de logique ; essais automatisés des menus et du duel |
+| 9. Tests | 25 tests de logique ; essais automatisés des menus et du duel |
 
 Progression : enregistrée **sur l'appareil** (localStorage) en attendant les
 comptes en ligne. Le multijoueur n'existe pas encore : les modes 5v5 sont
@@ -129,7 +130,7 @@ src/
     render/            world (carte), textures procédurales, viewmodel (arme FPS),
                        character (modèles), effects (traçantes, impacts)
   main.ts
-tests/                 20 tests (node:test) : logique partagée + progression
+tests/                 25 tests (node:test) : logique partagée, progression, skins
 ```
 
 ## Choix techniques
@@ -151,7 +152,7 @@ tests/                 20 tests (node:test) : logique partagée + progression
 
 ## Tester
 
-1. `npm test` doit afficher 20 tests réussis.
+1. `npm test` doit afficher 25 tests réussis.
 2. `npm run dev`, puis : déplacements et collisions contre murs/caisses,
    escalier de la plateforme B, saut, accroupi sous le linteau des portes du mid.
 3. Tir au fusil en coup par coup sur le mannequin statique : 3 balles au corps

@@ -5,6 +5,7 @@
  */
 import { REWARDS, killReward, levelFromXp } from '../shared/progression';
 import type { Stats } from './hud';
+import { buySkin, equipSkin, BuyResult, findSkin } from '../shared/cosmetics';
 
 export interface Notice {
   id: number;
@@ -20,6 +21,9 @@ export interface Profile {
   crystals: number;
   totals: Stats & { seconds: number; sessions: number };
   notices: Notice[];
+  /** Skins possédés et skin équipé (null = tenue standard). */
+  owned: string[];
+  equipped: string | null;
 }
 
 const KEY = 'project-strike.profile.v1';
@@ -31,6 +35,8 @@ export function newProfile(): Profile {
     credits: 0,
     crystals: 0,
     totals: { kills: 0, deaths: 0, shots: 0, hits: 0, headshots: 0, damage: 0, seconds: 0, sessions: 0 },
+    owned: [],
+    equipped: null,
     notices: [{ id: 1, text: 'Bienvenue dans Project Strike. Gagnez de l’XP et des crédits en duel d’entraînement.', at: Date.now(), read: false }],
   };
 }
@@ -50,6 +56,8 @@ export class ProfileStore {
       if (raw) {
         const saved = JSON.parse(raw) as Partial<Profile>;
         this.data = { ...this.data, ...saved, totals: { ...this.data.totals, ...(saved.totals ?? {}) } };
+        if (!Array.isArray(this.data.owned)) this.data.owned = [];
+        if (this.data.equipped && !this.data.owned.includes(this.data.equipped)) this.data.equipped = null;
       }
     } catch {
       /* stockage indisponible : profil temporaire */
@@ -136,6 +144,22 @@ export class ProfileStore {
     t.headshots += s.headshots;
     t.damage += s.damage;
     this.save();
+  }
+
+  /** Achète un skin avec les crédits. */
+  buy(id: string): BuyResult {
+    const r = buySkin(this.data, id);
+    if (r === 'ok') {
+      this.notify(`Skin ${findSkin(id)!.name} ajouté à votre inventaire.`);
+      this.save();
+    }
+    return r;
+  }
+
+  equip(id: string | null): boolean {
+    const ok = equipSkin(this.data, id);
+    if (ok) this.save();
+    return ok;
   }
 
   reset() {

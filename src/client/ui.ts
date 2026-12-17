@@ -9,6 +9,9 @@ import type { Game, GameState } from './game';
 import { WEAPONS } from '../shared/weapons';
 import { REWARDS } from '../shared/progression';
 import { Settings, defaultSettings } from './settings';
+import { SKINS, RARITY, skinPrice, findSkin } from '../shared/cosmetics';
+import { lookFor } from './skins';
+import { renderThumbnails } from './render/thumbnails';
 
 const LOGO = `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 8h30l-8 10H18l-4 6h12l-10 16H6l8-14H8z" fill="#e8251a"/><path d="M30 24h12l-6 8h-8z" fill="#fff"/></svg>`;
 const ICON = {
@@ -20,9 +23,10 @@ const ICON = {
   lock: '<svg viewBox="0 0 24 24" class="lk"><rect x="5" y="11" width="14" height="10" rx="2" fill="currentColor"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
 };
 
-type Tab = 'play' | 'arsenal' | 'profile';
+type Tab = 'play' | 'skins' | 'arsenal' | 'profile';
 const NAV: Array<{ id: Tab | null; label: string; phase?: string }> = [
   { id: 'play', label: 'Jouer' },
+  { id: 'skins', label: 'Skins' },
   { id: null, label: 'Agents', phase: 'Phase 3' },
   { id: 'arsenal', label: 'Arsenal' },
   { id: null, label: 'Boutique', phase: 'Phase 7' },
@@ -77,6 +81,15 @@ export function mountUi(root: HTMLElement, game: Game) {
       <p class="spin-hint">Glissez sur le personnage pour le faire pivoter</p>
     </section>
 
+    <section class="pane" data-p="skins">
+      <div class="sk-list">
+        <div class="sk-head"><h1>Skins de personnage <span>(${SKINS.length})</span></h1>
+          <div class="chips"><button class="chip on" data-f="all">Tous</button><button class="chip" data-f="owned">Possédés <b id="sk-count">0</b></button></div></div>
+        <div class="sk-grid" id="sk-grid"></div>
+      </div>
+      <aside class="sk-info" id="sk-info"></aside>
+    </section>
+
     <section class="pane" data-p="arsenal">
       <div class="sheet">
         <h1>Arsenal</h1>
@@ -122,6 +135,7 @@ export function mountUi(root: HTMLElement, game: Game) {
     q('#u-cy').textContent = fmtInt(profile.data.crystals);
     q('#u-dot').hidden = profile.unread() === 0;
     if (tab === 'profile') renderProfile();
+    if (tab === 'skins') renderSkins();
   };
   profile.onChange = refreshTop;
 
@@ -144,8 +158,11 @@ export function mountUi(root: HTMLElement, game: Game) {
     notif.hidden = true;
     menu.querySelectorAll<HTMLButtonElement>('.tab[data-t]').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
     menu.querySelectorAll<HTMLElement>('.pane').forEach((el) => el.classList.toggle('on', el.dataset.p === t));
-    menu.classList.toggle('sheet-open', t !== 'play');
+    menu.classList.toggle('sheet-open', t === 'arsenal' || t === 'profile');
+    menu.classList.toggle('skins-open', t === 'skins');
     if (t === 'profile') renderProfile();
+    if (t === 'skins') openSkins();
+    else game.lobby.setLook(lookFor(profile.data.equipped));
   };
   menu.querySelectorAll<HTMLButtonElement>('.tab[data-t]').forEach((b) => {
     b.onclick = () => {
@@ -171,6 +188,125 @@ export function mountUi(root: HTMLElement, game: Game) {
   q('#b-start').onclick = () => game.start();
   q('#p-resume').onclick = () => game.resume();
   q('#p-quit').onclick = () => game.quitToMenu();
+
+  // ---------------------------------------------------------------- Skins
+  const thumbs = new Map<string, string>();
+  let thumbsStarted = false;
+  let selected: string = profile.data.equipped ?? SKINS[0].id;
+  let filter: 'all' | 'owned' = 'all';
+  let confirmUntil = 0;
+
+  function openSkins() {
+    game.lobby.setLook(lookFor(selected));
+    renderSkins();
+    if (!thumbsStarted) {
+      thumbsStarted = true;
+      renderThumbnails(
+        SKINS.map((k) => ({ id: k.id, look: lookFor(k.id), tint: RARITY[k.rarity].color })),
+        (id, url) => {
+          thumbs.set(id, url);
+          const img = q<HTMLImageElement>(`#sk-grid [data-k="${id}"] img`);
+          if (img) {
+            img.src = url;
+            img.hidden = false;
+          }
+        },
+      );
+    }
+  }
+
+  menu.querySelectorAll<HTMLButtonElement>('.chip').forEach((c) => {
+    c.onclick = () => {
+      filter = c.dataset.f as 'all' | 'owned';
+      menu.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === c));
+      renderSkins();
+    };
+  });
+
+  function renderSkins() {
+    const d = profile.data;
+    q('#sk-count').textContent = String(d.owned.length);
+    const list = SKINS.filter((k) => filter === 'all' || d.owned.includes(k.id));
+    q('#sk-grid').innerHTML = list.length
+      ? list.map((k) => {
+        const r = RARITY[k.rarity];
+        const owned = d.owned.includes(k.id);
+        const eq = d.equipped === k.id;
+        const url = thumbs.get(k.id);
+        return `<button class="sk-card${k.id === selected ? ' sel' : ''}" data-k="${k.id}" style="--rc:${r.color}">
+          <span class="sk-img"><img alt="" ${url ? `src="${url}"` : 'hidden'}></span>
+          <b>${k.name}</b><em>${r.label}</em>
+          <span class="sk-price">${eq ? 'Équipé' : owned ? 'Possédé' : `${ICON.credit}${fmtInt(skinPrice(k))}`}</span></button>`;
+      }).join('')
+      : '<p class="empty">Aucun skin possédé pour l’instant. Gagnez des crédits en duel d’entraînement.</p>';
+    q('#sk-grid').querySelectorAll<HTMLButtonElement>('.sk-card').forEach((b) => {
+      b.onclick = () => {
+        selected = b.dataset.k!;
+        confirmUntil = 0;
+        game.sfx.ui();
+        game.lobby.setLook(lookFor(selected));
+        renderSkins();
+      };
+    });
+    renderSkinInfo();
+  }
+
+  function renderSkinInfo() {
+    const d = profile.data;
+    const k = findSkin(selected)!;
+    const r = RARITY[k.rarity];
+    const price = skinPrice(k);
+    const owned = d.owned.includes(k.id);
+    const eq = d.equipped === k.id;
+    const missing = price - d.credits;
+    const confirming = Date.now() < confirmUntil;
+    let actions: string;
+    if (eq) actions = `<button class="cta" disabled>Équipé ✓</button>`;
+    else if (owned) actions = `<button class="cta" id="sk-equip">Équiper</button>`;
+    else if (missing > 0) actions = `<button class="cta" disabled>${ICON.credit} ${fmtInt(price)}</button><p class="sk-miss">Il vous manque ${fmtInt(missing)} crédits. Chaque élimination en duel en rapporte ${REWARDS.killCredits}.</p>`;
+    else actions = `<button class="cta${confirming ? ' warn' : ''}" id="sk-buy">${confirming ? `Confirmer l’achat · ${fmtInt(price)}` : `Acheter · ${fmtInt(price)}`}</button>${confirming ? '<p class="sk-miss">Cliquez à nouveau pour confirmer.</p>' : ''}`;
+    q('#sk-info').innerHTML = `
+      <span class="rar" style="--rc:${r.color}">${r.label}</span>
+      <h2>${k.name}</h2>
+      <p>${k.description}</p>
+      <h4>Inclus</h4>
+      <ul><li>Apparence complète du personnage</li><li>Visible dans le lobby et en vue troisième personne</li><li>Aucun avantage en jeu</li></ul>
+      <div class="sk-cost">${owned ? 'Dans votre inventaire' : `${ICON.credit}<b>${fmtInt(price)}</b><small>Solde : ${fmtInt(d.credits)}</small>`}</div>
+      ${actions}
+      ${d.equipped ? '<button class="ghost" id="sk-base">Revenir à la tenue standard</button>' : ''}`;
+    const buy = root.querySelector('#sk-buy') as HTMLButtonElement | null;
+    if (buy) buy.onclick = () => {
+      if (Date.now() >= confirmUntil) {
+        confirmUntil = Date.now() + 4000;
+        renderSkinInfo();
+        setTimeout(() => tab === 'skins' && renderSkinInfo(), 4100);
+        return;
+      }
+      confirmUntil = 0;
+      const res = profile.buy(k.id);
+      if (res === 'ok') {
+        game.sfx.kill();
+        profile.equip(k.id);
+        game.applyEquippedSkin();
+        game.lobby.setLook(lookFor(selected));
+      }
+      renderSkins();
+    };
+    const equip = root.querySelector('#sk-equip') as HTMLButtonElement | null;
+    if (equip) equip.onclick = () => {
+      profile.equip(k.id);
+      game.applyEquippedSkin();
+      game.sfx.ui();
+      renderSkins();
+    };
+    const baseBtn = root.querySelector('#sk-base') as HTMLButtonElement | null;
+    if (baseBtn) baseBtn.onclick = () => {
+      profile.equip(null);
+      game.applyEquippedSkin();
+      game.lobby.setLook(lookFor(selected));
+      renderSkins();
+    };
+  }
 
   // ---------------------------------------------------------------- Profil (réel, local)
   function renderProfile() {
