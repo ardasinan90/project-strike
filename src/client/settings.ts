@@ -1,6 +1,6 @@
 /** Paramètres du joueur, sauvegardés localement (si le navigateur le permet). */
 
-export type Quality = 'low' | 'medium' | 'high';
+export type Quality = 'low' | 'medium' | 'high' | 'ultra';
 export type DummyMode = 'static' | 'strafe' | 'duel';
 export type CameraMode = 'fps' | 'tps';
 
@@ -18,6 +18,9 @@ export interface Settings {
   leftHanded: boolean;
   leftFire: boolean;
   showFps: boolean;
+  /** Accessibilité */
+  crosshairColor: string;
+  reduceMotion: boolean;
 }
 
 const KEY = 'project-strike.settings.v1';
@@ -42,6 +45,8 @@ export function defaultSettings(): Settings {
     leftHanded: false,
     leftFire: true,
     showFps: false,
+    crosshairColor: '#7dfc6a',
+    reduceMotion: false,
   };
 }
 

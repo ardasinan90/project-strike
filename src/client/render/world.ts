@@ -107,7 +107,7 @@ export function buildWorld(renderer: THREE.WebGLRenderer, quality: Quality): Wor
   sun.shadow.bias = -0.0006;
   sun.shadow.normalBias = 0.04;
 
-  const texSize = quality === 'low' ? 128 : quality === 'medium' ? 256 : 512;
+  const texSize = quality === 'low' ? 128 : quality === 'medium' ? 256 : quality === 'high' ? 512 : 1024;
   const byMat = new Map<Mat, MapBox[]>();
   for (const b of MAP_BOXES) {
     if (!byMat.has(b.mat)) byMat.set(b.mat, []);
@@ -162,7 +162,7 @@ export function buildWorld(renderer: THREE.WebGLRenderer, quality: Quality): Wor
     const shadows = q !== 'low';
     renderer.shadowMap.enabled = shadows;
     sun.castShadow = shadows;
-    const size = q === 'high' ? 2048 : 1024;
+    const size = q === 'ultra' ? 4096 : q === 'high' ? 2048 : 1024;
     if (sun.shadow.mapSize.x !== size) {
       sun.shadow.mapSize.set(size, size);
       sun.shadow.map?.dispose();

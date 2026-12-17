@@ -14,7 +14,9 @@ import { HitZone } from '../shared/weapons';
 import { buildWorld, WorldScene } from './render/world';
 import { Viewmodel } from './render/viewmodel';
 import { Effects } from './render/effects';
-import { createCharacter, Character } from './render/character';
+import { createCharacter, Character, PLAYER_LOOK, DUMMY_LOOK } from './render/character';
+import { Lobby } from './render/lobby';
+import { ProfileStore } from './profile';
 import { Player } from './player';
 import { Dummy } from './dummy';
 import { Hud, Stats, emptyStats } from './hud';
@@ -45,6 +47,9 @@ export class Game {
   desktop: DesktopInput;
   touch: TouchControls;
   sfx = new Sfx();
+  profile = new ProfileStore();
+  lobby: Lobby;
+  private dragX: number | null = null;
   stats: Stats = emptyStats();
   state: GameState = 'menu';
   touchMode = isTouchDevice();
@@ -52,13 +57,13 @@ export class Game {
   private now = 0;
   private last = performance.now();
   private respawnAt = 0;
+  private inSession = false;
   private dummyRespawnAt = 0;
   /** Invulnérabilité brève après la réapparition (anti « spawn kill »). */
   private protectedUntil = 0;
   private fpsAcc = 0;
   private fpsFrames = 0;
   private fpsText = '';
-  private menuAngle = 0;
   private tmpV = new THREE.Vector3();
   private camPos = new THREE.Vector3();
   onStateChange: ((s: GameState) => void) | null = null;
@@ -81,8 +86,10 @@ export class Game {
     this.world = buildWorld(this.renderer, settings.quality);
     this.effects = new Effects(this.world.scene);
 
-    this.playerChar = createCharacter({ suit: 0x2f3a33, vest: 0x1d2024, accent: 0x9b5cff, skin: 0xc79a7c });
-    this.dummyChar = createCharacter({ suit: 0x8a8f96, vest: 0xd8661c, accent: 0xff5a36, skin: 0xb9bcc0 });
+    this.playerChar = createCharacter(PLAYER_LOOK);
+    this.dummyChar = createCharacter(DUMMY_LOOK);
+    this.lobby = new Lobby(PLAYER_LOOK);
+    this.bindLobbyDrag();
     this.world.scene.add(this.playerChar.root, this.dummyChar.root);
 
     this.hud = new Hud(container);
@@ -106,9 +113,12 @@ export class Game {
   applySettings() {
     const s = this.settings;
     const dpr = window.devicePixelRatio || 1;
-    const pr = s.quality === 'low' ? Math.min(dpr, 1) * 0.85 : s.quality === 'medium' ? Math.min(dpr, 1.5) : Math.min(dpr, 2);
+    const pr = s.quality === 'low' ? Math.min(dpr, 1) * 0.85 : s.quality === 'medium' ? Math.min(dpr, 1.5) : s.quality === 'high' ? Math.min(dpr, 2) : Math.min(dpr, 2.5);
     this.renderer.setPixelRatio(pr);
     this.world.setQuality(s.quality);
+    this.lobby.setQuality(s.quality);
+    this.hud.setCrosshairColor(s.crosshairColor);
+    document.body.classList.toggle('calm', s.reduceMotion);
     this.touch.applySettings();
     this.sfx.setVolume(s.volume);
     this.hud.setCameraTag(s.camera === 'fps' ? 'FPS' : 'TPS');
@@ -123,6 +133,24 @@ export class Game {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.viewmodel.setAspect(w / h);
+    this.lobby.resize(w, h);
+  }
+
+  /** Glisser sur le lobby fait pivoter le personnage (souris ou doigt). */
+  private bindLobbyDrag() {
+    const el = this.renderer.domElement;
+    el.addEventListener('pointerdown', (e: PointerEvent) => {
+      if (this.state === 'menu') this.dragX = e.clientX;
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (this.dragX === null || this.state !== 'menu') return;
+      this.lobby.drag(e.clientX - this.dragX);
+      this.dragX = e.clientX;
+    });
+    window.addEventListener('pointerup', () => (this.dragX = null));
+    this.profile.onLevelUp = (lvl) => {
+      if (this.state !== 'menu') this.hud.levelUp(lvl);
+    };
   }
 
   // ------------------------------------------------------------------ États
@@ -137,6 +165,9 @@ export class Game {
   /** Démarre un nouveau duel (depuis un geste utilisateur). */
   start() {
     this.sfx.unlock();
+    this.endSession();
+    this.profile.startSession();
+    this.inSession = true;
     this.stats = emptyStats();
     this.elapsed = 0;
     this.effects.clearDecals();
@@ -165,7 +196,15 @@ export class Game {
     this.setState('paused');
   }
 
+  /** Enregistre les statistiques de la session en cours dans le profil. */
+  endSession() {
+    if (!this.inSession) return;
+    this.inSession = false;
+    this.profile.commitStats(this.stats);
+  }
+
   quitToMenu() {
+    this.endSession();
     this.desktop.unlock();
     this.setState('menu');
   }
@@ -186,28 +225,17 @@ export class Game {
     }
 
     if (this.state === 'playing' || this.state === 'dead') this.updateGame(dt);
-    else if (this.state === 'menu') this.updateMenuCamera(dt);
+    else if (this.state === 'menu') this.lobby.update(dt);
     consumeImpulses(this.input);
     this.effects.update(dt);
     this.render();
   };
 
-  private updateMenuCamera(dt: number) {
-    this.menuAngle += dt * 0.05;
-    const r = 34;
-    this.camera.fov = 55;
-    this.camera.updateProjectionMatrix();
-    this.camera.position.set(Math.sin(this.menuAngle) * r, 16, Math.cos(this.menuAngle) * r);
-    this.camera.lookAt(0, 2, -4);
-    this.playerChar.setVisible(false);
-    this.dummyChar.setVisible(true);
-    this.syncDummyModel(dt);
-  }
-
   private updateGame(dt: number) {
     const p = this.player;
     const inp = this.input;
     this.elapsed += dt;
+    this.profile.tickPlay(dt);
 
     // Sensibilité réduite en visée, proportionnelle au zoom (même ressenti PC/mobile).
     const fovRatio = this.currentHFov() / this.settings.fov;
@@ -310,6 +338,8 @@ export class Game {
         this.stats.kills++;
         this.sfx.kill();
         this.hud.killFeed(`Vous ▸ Mannequin${head ? ' (tête)' : ''} · ${def.name}`, true);
+        const r = this.profile.rewardKill(head);
+        this.hud.reward(`+${r.xp} XP · +${r.credits} crédits`, head);
         this.dummyRespawnAt = this.now + 1.6;
       }
     } else if (hit.t < MAX_RANGE) {
@@ -443,7 +473,7 @@ export class Game {
     this.viewmodel.update({
       dt,
       ads: p.adsBlend,
-      moveSpeed: p.hSpeed,
+      moveSpeed: this.settings.reduceMotion ? p.hSpeed * 0.25 : p.hSpeed,
       sprint: p.sprinting,
       onGround: p.body.onGround,
       crouch: p.crouch,
@@ -482,6 +512,10 @@ export class Game {
   private render() {
     const r = this.renderer;
     r.clear();
+    if (this.state === 'menu') {
+      r.render(this.lobby.scene, this.lobby.camera);
+      return;
+    }
     r.render(this.world.scene, this.camera);
     const fps = this.settings.camera === 'fps' && !this.player.health.dead;
     if (fps && (this.state === 'playing' || this.state === 'paused')) {

@@ -65,6 +65,8 @@ export class Hud {
       <div class="h-hp"><span class="ico">+</span><b>100</b><div class="bar"><i></i></div></div>
       <div class="h-ammo"><div class="w">VK-7 Faucon</div><div class="n"><b>30</b><span>/ 90</span></div><div class="rl"><i></i></div></div>
       <div class="h-toast"></div>
+      <div class="h-reward"></div>
+      <div class="h-level"></div>
       <div class="h-board" hidden></div>`;
     parent.appendChild(this.root);
     this.ch = $(this.root, '.h-ch');
@@ -159,6 +161,29 @@ export class Hud {
     this.feed.prepend(el);
     while (this.feed.children.length > 4) this.feed.lastElementChild!.remove();
     setTimeout(() => el.remove(), 4000);
+  }
+
+  setCrosshairColor(c: string) {
+    this.ch.style.setProperty('--chc', c);
+  }
+
+  /** Gains affichés sous le réticule après une élimination. */
+  reward(text: string, head: boolean) {
+    const el = this.root.querySelector('.h-reward') as HTMLElement;
+    const item = document.createElement('div');
+    item.className = `rw${head ? ' head' : ''}`;
+    item.innerHTML = `<b>${head ? 'Tir à la tête' : 'Élimination'}</b><span></span>`;
+    (item.querySelector('span') as HTMLElement).textContent = text;
+    el.prepend(item);
+    setTimeout(() => item.remove(), 2200);
+  }
+
+  levelUp(level: number) {
+    const el = this.root.querySelector('.h-level') as HTMLElement;
+    el.innerHTML = `<small>Niveau supérieur</small><b>${level}</b>`;
+    el.classList.remove('on');
+    void el.offsetWidth;
+    el.classList.add('on');
   }
 
   showToast(text: string, seconds = 2) {

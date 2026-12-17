@@ -1,72 +1,103 @@
 /**
- * Menus : écran principal, sélection du mode, arsenal, paramètres, pause.
- * Les rubriques non développées sont affichées comme verrouillées, avec la
- * phase prévue : rien n'est présenté comme terminé s'il ne l'est pas.
+ * Interface hors partie : accueil (lobby 3D), arsenal, profil, paramètres, pause.
+ *
+ * Règle : aucun bouton factice. Les rubriques qui n'existent pas encore
+ * (Agents, Boutique, Classement, Battle Pass, modes multijoueur) sont
+ * visibles mais désactivées, avec la phase où elles arrivent.
  */
 import type { Game, GameState } from './game';
 import { WEAPONS } from '../shared/weapons';
+import { REWARDS } from '../shared/progression';
 import { Settings, defaultSettings } from './settings';
 
 const LOGO = `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 8h30l-8 10H18l-4 6h12l-10 16H6l8-14H8z" fill="#e8251a"/><path d="M30 24h12l-6 8h-8z" fill="#fff"/></svg>`;
+const ICON = {
+  credit: '<svg viewBox="0 0 20 20" class="ic cr"><circle cx="10" cy="10" r="8"/><path d="M12.5 7.2A3.6 3.6 0 1 0 12.5 12.8" fill="none" stroke="#3a2a00" stroke-width="2"/></svg>',
+  crystal: '<svg viewBox="0 0 20 20" class="ic cy"><path d="M10 1l6 6-6 12L4 7z"/><path d="M4 7h12M10 1v18" stroke="rgba(255,255,255,.45)" stroke-width="1" fill="none"/></svg>',
+  bell: '<svg viewBox="0 0 24 24"><path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4z M10 21h4" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
+  gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1" stroke="currentColor" stroke-width="2"/></svg>',
+  play: '<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg>',
+  lock: '<svg viewBox="0 0 24 24" class="lk"><rect x="5" y="11" width="14" height="10" rx="2" fill="currentColor"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
+};
 
-type Section = 'play' | 'arsenal' | 'settings';
-
-const NAV: Array<{ id: Section | null; label: string; phase?: string }> = [
+type Tab = 'play' | 'arsenal' | 'profile';
+const NAV: Array<{ id: Tab | null; label: string; phase?: string }> = [
   { id: 'play', label: 'Jouer' },
-  { id: null, label: 'Agents', phase: 'Phase 5' },
+  { id: null, label: 'Agents', phase: 'Phase 3' },
   { id: 'arsenal', label: 'Arsenal' },
-  { id: null, label: 'Boutique', phase: 'Phase 5' },
-  { id: null, label: 'Battle Pass', phase: 'Phase 5' },
-  { id: null, label: 'Amis', phase: 'Phase 4' },
-  { id: null, label: 'Profil', phase: 'Phase 4' },
-  { id: 'settings', label: 'Paramètres' },
+  { id: null, label: 'Boutique', phase: 'Phase 7' },
+  { id: null, label: 'Classement', phase: 'Multijoueur' },
+  { id: null, label: 'Battle Pass', phase: 'Phase 7' },
+  { id: 'profile', label: 'Profil' },
 ];
+
+type SetTab = 'general' | 'graphics' | 'audio' | 'controls' | 'sens' | 'access';
+const SET_TABS: Array<[SetTab, string]> = [
+  ['general', 'Général'], ['graphics', 'Graphismes'], ['audio', 'Audio'],
+  ['controls', 'Commandes'], ['sens', 'Sensibilité'], ['access', 'Accessibilité'],
+];
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const fmtInt = (n: number) => Math.floor(n).toLocaleString('fr-FR');
 
 export function mountUi(root: HTMLElement, game: Game) {
   const menu = document.createElement('div');
   menu.id = 'menu';
   menu.innerHTML = `
-    <aside class="m-side">
-      <div class="m-logo">${LOGO}<div><b>PROJECT</b><b>STRIKE</b></div></div>
-      <nav>${NAV.map((n, i) =>
-        `<button class="m-nav${i === 0 ? ' on' : ''}" ${n.id ? `data-s="${n.id}"` : 'disabled'}>${n.label}${n.phase ? `<em>${n.phase}</em>` : ''}</button>`).join('')}
+    <header class="top">
+      <div class="brand">${LOGO}<b>PROJECT<br>STRIKE</b></div>
+      <nav class="tabs">${NAV.map((n) => n.id
+        ? `<button class="tab" data-t="${n.id}">${n.label}</button>`
+        : `<button class="tab" disabled title="Disponible : ${n.phase}">${n.label}${ICON.lock}</button>`).join('')}
       </nav>
-      <p class="m-ver">Prototype · Phase 1 — duel local</p>
-    </aside>
-    <main class="m-main">
-      <section data-p="play" class="on">
-        <h1>Duel d'entraînement</h1>
-        <p class="lead">Carte industrielle Forge-7, deux sites. Un mannequin vous attend : statique, mobile ou en riposte.</p>
-        <div class="m-opts">
-          <label>Mannequin
-            <select id="o-dummy">
-              <option value="duel">Riposte (il tire)</option>
-              <option value="strafe">Mobile</option>
-              <option value="static">Statique</option>
-            </select></label>
-          <label>Caméra
-            <select id="o-cam"><option value="fps">Première personne</option><option value="tps">Troisième personne</option></select></label>
+      <div class="me">
+        <div class="lvl" title="Niveau et expérience"><b id="u-lvl">1</b><div><small id="u-xp">0 / 1000 XP</small><i><em id="u-xpbar"></em></i></div></div>
+        <span class="cur" title="Crédits">${ICON.credit}<b id="u-cr">0</b></span>
+        <span class="cur" title="Cristaux">${ICON.crystal}<b id="u-cy">0</b></span>
+        <button class="ib" id="u-bell" aria-label="Notifications">${ICON.bell}<span class="dot" id="u-dot"></span></button>
+        <button class="ib" id="u-gear" aria-label="Paramètres">${ICON.gear}</button>
+      </div>
+      <div class="notif" id="u-notif" hidden></div>
+    </header>
+
+    <section class="pane" data-p="play">
+      <div class="play-col">
+        <button class="big-play" id="b-start">${ICON.play}<span><b>Jouer</b><small>Duel d’entraînement</small></span></button>
+        <div class="modes">
+          <div class="mode on"><b>Duel d’entraînement</b><span>Contre un mannequin · hors ligne</span>
+            <div class="opts">
+              <label>Mannequin<select id="o-dummy"><option value="duel">Riposte (il tire)</option><option value="strafe">Mobile</option><option value="static">Statique</option></select></label>
+              <label>Caméra<select id="o-cam"><option value="fps">Première personne</option><option value="tps">Troisième personne</option></select></label>
+            </div>
+          </div>
+          <div class="mode off" aria-disabled="true"><b>${ICON.lock} Compétitif 5v5 · Partie rapide · Personnalisée</b><span>Nécessitent le serveur multijoueur, pas encore en ligne.</span></div>
         </div>
-        <button id="b-start" class="cta">Lancer le duel</button>
-        <div class="m-modes">
-          ${[['Classé 5v5', 'Attaque / défense', 'Phase 4'], ['Non classé 5v5', 'Sans enjeu de rang', 'Phase 3'],
-            ['Match à mort par équipe', 'Échauffement', 'Phase 3'], ['Partie privée', 'Avec code d’accès', 'Phase 4']]
-            .map(([t, d, ph]) => `<div class="mode locked"><b>${t}</b><span>${d}</span><em>${ph} · multijoueur</em></div>`).join('')}
-        </div>
-        <div class="m-keys" id="keys"></div>
-      </section>
-      <section data-p="arsenal">
+        <div class="map-card"><div class="map-thumb"></div><div><small>Carte</small><b>Forge-7</b><span>Zone industrielle · sites A et B</span></div></div>
+      </div>
+      <p class="spin-hint">Glissez sur le personnage pour le faire pivoter</p>
+    </section>
+
+    <section class="pane" data-p="arsenal">
+      <div class="sheet">
         <h1>Arsenal</h1>
-        <p class="lead">Armes jouables dans ce prototype. SMG et fusil de précision arrivent en Phase 2.</p>
-        <div class="m-guns">${Object.values(WEAPONS).map((w) => `
+        <p class="lead">Armes jouables actuellement. La refonte de l’arsenal (100 armes, raretés, skins, aperçus) est la Phase 4.</p>
+        <div class="guns">${Object.values(WEAPONS).map((w) => `
           <article><h3>${w.name}</h3><p>${w.mode === 'auto' ? 'Automatique' : 'Semi-automatique'} · emplacement ${w.slot}</p>
           ${bar('Dégâts', w.damage, 40)}${bar('Cadence', w.rpm, 900, `${w.rpm} cpm`)}
-          ${bar('Chargeur', w.magSize, 40)}${bar('Précision', Math.round((1 - w.spread.base / 0.01) * 100), 100, '')}
+          ${bar('Chargeur', w.magSize, 40)}${bar('Mobilité', Math.round(w.moveSpeedFactor * 100), 100, `${Math.round(w.moveSpeedFactor * 100)} %`)}
           <p class="mult">Tête ×${w.zoneMultiplier.head} · Corps ×1 · Jambes ×${w.zoneMultiplier.legs} · Recharge ${w.reloadTime} s</p></article>`).join('')}
         </div>
-      </section>
-      <section data-p="settings"><h1>Paramètres</h1><form id="settings" class="m-set"></form></section>
-    </main>`;
+      </div>
+    </section>
+
+    <section class="pane" data-p="profile"><div class="sheet" id="profile"></div></section>
+
+    <div class="settings" id="settings-wrap" hidden>
+      <div class="set-card">
+        <aside>${SET_TABS.map(([id, l]) => `<button data-st="${id}">${l}</button>`).join('')}</aside>
+        <div class="set-body"><div class="set-head"><h2 id="set-title">Paramètres</h2><button class="ib" id="set-close" aria-label="Fermer">✕</button></div><form id="settings"></form></div>
+      </div>
+    </div>`;
   root.appendChild(menu);
 
   const pause = document.createElement('div');
@@ -75,10 +106,55 @@ export function mountUi(root: HTMLElement, game: Game) {
     <button id="p-resume" class="cta">Reprendre</button>
     <button id="p-settings">Paramètres</button>
     <button id="p-quit">Quitter au menu</button>
-    <p class="hint">Astuce : Tab affiche le tableau des scores.</p></div>`;
+    <p class="hint">Tab affiche le tableau des scores.</p></div>`;
   root.appendChild(pause);
 
   const q = <T extends HTMLElement>(s: string) => root.querySelector(s) as T;
+  const profile = game.profile;
+
+  // ---------------------------------------------------------------- Barre du haut
+  const refreshTop = () => {
+    const L = profile.level;
+    q('#u-lvl').textContent = String(L.level);
+    q('#u-xp').textContent = `${fmtInt(L.intoLevel)} / ${fmtInt(L.needed)} XP`;
+    q('#u-xpbar').style.width = `${(L.intoLevel / L.needed) * 100}%`;
+    q('#u-cr').textContent = fmtInt(profile.data.credits);
+    q('#u-cy').textContent = fmtInt(profile.data.crystals);
+    q('#u-dot').hidden = profile.unread() === 0;
+    if (tab === 'profile') renderProfile();
+  };
+  profile.onChange = refreshTop;
+
+  const notif = q('#u-notif');
+  q('#u-bell').onclick = () => {
+    notif.hidden = !notif.hidden;
+    if (!notif.hidden) {
+      const list = profile.data.notices;
+      notif.innerHTML = `<h4>Notifications</h4>${list.length ? list.map((n) =>
+        `<p class="${n.read ? '' : 'new'}"><span></span><small>${new Date(n.at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}</small></p>`).join('') : '<p>Aucune notification.</p>'}`;
+      notif.querySelectorAll('p span').forEach((el, i) => (el.textContent = list[i].text));
+      profile.markRead();
+    }
+  };
+
+  // ---------------------------------------------------------------- Onglets
+  let tab: Tab = 'play';
+  const show = (t: Tab) => {
+    tab = t;
+    notif.hidden = true;
+    menu.querySelectorAll<HTMLButtonElement>('.tab[data-t]').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
+    menu.querySelectorAll<HTMLElement>('.pane').forEach((el) => el.classList.toggle('on', el.dataset.p === t));
+    menu.classList.toggle('sheet-open', t !== 'play');
+    if (t === 'profile') renderProfile();
+  };
+  menu.querySelectorAll<HTMLButtonElement>('.tab[data-t]').forEach((b) => {
+    b.onclick = () => {
+      game.sfx.unlock();
+      game.sfx.ui();
+      show(b.dataset.t as Tab);
+    };
+  });
+
   const dummySel = q<HTMLSelectElement>('#o-dummy');
   const camSel = q<HTMLSelectElement>('#o-cam');
   dummySel.value = game.settings.dummyMode;
@@ -92,77 +168,119 @@ export function mountUi(root: HTMLElement, game: Game) {
     game.applySettings();
   };
 
-  q('#keys').innerHTML = game.touchMode
-    ? keys([['Joystick gauche', 'Se déplacer (poussez à fond vers l’avant : sprint)'], ['Glisser à droite', 'Viser'], ['Bouton tir', 'Tirer (glissez dessus pour viser en même temps)'], ['Viseur', 'Visée épaulée'], ['Silhouette', 'Caméra FPS / TPS']])
-    : keys([['ZQSD / WASD', 'Se déplacer'], ['Souris', 'Viser · clic gauche : tir · clic droit : visée'], ['Maj', 'Sprint'], ['Espace', 'Saut'], ['C / Ctrl', 'Accroupi'], ['R', 'Recharger'], ['1 · 2 · molette', 'Changer d’arme'], ['V', 'Caméra FPS / TPS'], ['Tab', 'Scores'], ['Échap', 'Pause']]);
-
-  let section: Section = 'play';
-  let settingsFromPause = false;
-  const show = (s: Section) => {
-    section = s;
-    menu.querySelectorAll('.m-nav').forEach((b) => b.classList.toggle('on', (b as HTMLElement).dataset.s === s));
-    menu.querySelectorAll('section').forEach((el) => el.classList.toggle('on', (el as HTMLElement).dataset.p === s));
-    if (s === 'settings') renderSettings();
-  };
-  menu.querySelectorAll<HTMLButtonElement>('.m-nav[data-s]').forEach((b) => {
-    b.onclick = () => {
-      game.sfx.unlock();
-      game.sfx.ui();
-      show(b.dataset.s as Section);
-    };
-  });
-
   q('#b-start').onclick = () => game.start();
   q('#p-resume').onclick = () => game.resume();
   q('#p-quit').onclick = () => game.quitToMenu();
-  q('#p-settings').onclick = () => {
-    settingsFromPause = true;
-    menu.classList.add('over');
-    menu.style.display = 'grid';
-    pause.style.display = 'none';
-    show('settings');
-  };
 
-  const syncVisibility = (s: GameState) => {
-    menu.style.display = s === 'menu' ? 'grid' : 'none';
-    menu.classList.remove('over');
-    pause.style.display = s === 'paused' ? 'grid' : 'none';
-    if (s === 'menu') {
-      settingsFromPause = false;
-      show(section === 'settings' ? 'play' : section);
-    }
-  };
-  game.onStateChange = syncVisibility;
-  syncVisibility(game.state);
+  // ---------------------------------------------------------------- Profil (réel, local)
+  function renderProfile() {
+    const d = profile.data;
+    const t = d.totals;
+    const L = profile.level;
+    const acc = t.shots ? Math.round((t.hits / t.shots) * 100) : 0;
+    const hs = t.hits ? Math.round((t.headshots / t.hits) * 100) : 0;
+    const kd = t.deaths ? (t.kills / t.deaths).toFixed(2) : t.kills.toFixed(2);
+    const h = Math.floor(t.seconds / 3600);
+    const m = Math.floor((t.seconds % 3600) / 60);
+    const el = q('#profile');
+    el.innerHTML = `
+      <h1>Profil</h1>
+      <p class="lead">Progression enregistrée sur cet appareil. Les comptes en ligne et l’historique des matchs arriveront avec le multijoueur.</p>
+      <div class="prof-head">
+        <div class="badge"><b>${L.level}</b><small>Niveau</small></div>
+        <div class="prof-id">
+          <label>Nom de joueur<input id="p-name" maxlength="16" value="${esc(d.name)}"></label>
+          <div class="xpline"><i><em style="width:${(L.intoLevel / L.needed) * 100}%"></em></i><small>${fmtInt(L.intoLevel)} / ${fmtInt(L.needed)} XP vers le niveau ${L.level + 1}</small></div>
+        </div>
+      </div>
+      <div class="kpis">${[
+        ['Éliminations', fmtInt(t.kills)], ['Ratio É/M', kd], ['Précision', `${acc} %`], ['Tirs à la tête', `${hs} %`],
+        ['Dégâts', fmtInt(t.damage)], ['Temps de jeu', `${h} h ${m} min`], ['Sessions', fmtInt(t.sessions)], ['Morts', fmtInt(t.deaths)],
+      ].map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('')}</div>
+      <h3>Gains</h3>
+      <p class="rules">Élimination : +${REWARDS.killXp} XP et +${REWARDS.killCredits} crédits · tir à la tête : +${REWARDS.headshotBonusXp} XP et +${REWARDS.headshotBonusCredits} crédits · +${REWARDS.xpPerMinute} XP par minute de jeu · +${REWARDS.crystalsPerLevel} cristaux par niveau. Les monnaies serviront à la boutique cosmétique (Phase 7).</p>
+      <button type="button" id="p-reset" class="ghost">Réinitialiser la progression</button>
+      <p class="confirm" id="p-confirm" hidden>Tout effacer ? <button type="button" id="p-yes" class="ghost danger">Oui, effacer</button> <button type="button" id="p-no" class="ghost">Annuler</button></p>`;
+    const name = q<HTMLInputElement>('#p-name');
+    name.onchange = () => {
+      d.name = name.value.trim().slice(0, 16) || 'Recrue';
+      profile.save();
+    };
+    q('#p-reset').onclick = () => (q('#p-confirm').hidden = false);
+    q('#p-no').onclick = () => (q('#p-confirm').hidden = true);
+    q('#p-yes').onclick = () => {
+      profile.reset();
+      renderProfile();
+    };
+  }
 
   // ---------------------------------------------------------------- Paramètres
+  const wrap = q('#settings-wrap');
+  let setTab: SetTab = 'general';
+  let fromPause = false;
+  const openSettings = (pauseMode: boolean) => {
+    fromPause = pauseMode;
+    wrap.hidden = false;
+    if (pauseMode) {
+      menu.style.display = 'block';
+      menu.classList.add('over');
+      pause.style.display = 'none';
+    }
+    renderSettings();
+  };
+  const closeSettings = () => {
+    wrap.hidden = true;
+    if (fromPause) {
+      fromPause = false;
+      menu.style.display = 'none';
+      menu.classList.remove('over');
+      game.resume();
+    }
+  };
+  q('#u-gear').onclick = () => openSettings(false);
+  q('#p-settings').onclick = () => openSettings(true);
+  q('#set-close').onclick = closeSettings;
+  wrap.addEventListener('click', (e) => e.target === wrap && closeSettings());
+  wrap.querySelectorAll<HTMLButtonElement>('[data-st]').forEach((b) => {
+    b.onclick = () => {
+      setTab = b.dataset.st as SetTab;
+      renderSettings();
+    };
+  });
+
   function renderSettings() {
     const s = game.settings;
+    wrap.querySelectorAll<HTMLButtonElement>('[data-st]').forEach((b) => b.classList.toggle('on', b.dataset.st === setTab));
+    q('#set-title').textContent = SET_TABS.find(([id]) => id === setTab)![1];
     const form = q<HTMLFormElement>('#settings');
-    form.innerHTML = `
-      <fieldset><legend>Commandes</legend>
+    const touch = game.touchMode;
+    const body: Record<SetTab, string> = {
+      general: `
+        ${select('camera', 'Caméra par défaut', s.camera, [['fps', 'Première personne'], ['tps', 'Troisième personne']])}
+        ${check('showFps', 'Afficher les images par seconde', s.showFps)}
+        <div class="actions"><button type="button" id="s-reset" class="ghost">Rétablir tous les paramètres par défaut</button></div>`,
+      graphics: `
+        ${select('quality', 'Qualité graphique', s.quality, [['low', 'Faible'], ['medium', 'Moyenne'], ['high', 'Élevée'], ['ultra', 'Ultra']])}
+        <p class="note">Faible : sans ombres, résolution réduite (recommandé sur téléphone). Ultra : ombres 4K et résolution maximale.</p>
+        ${range('fov', 'Champ de vision', s.fov, 70, 110, 1)}`,
+      audio: range('volume', 'Volume général', s.volume, 0, 1, 0.05),
+      controls: touch
+        ? `${range('touchScale', 'Taille des boutons', s.touchScale, 0.7, 1.4, 0.05)}
+           ${range('touchOpacity', 'Opacité des boutons', s.touchOpacity, 0.3, 1, 0.05)}
+           ${check('leftHanded', 'Disposition gaucher (inversée)', s.leftHanded)}
+           ${check('leftFire', 'Second bouton de tir à gauche', s.leftFire)}
+           ${keys([['Joystick gauche', 'Se déplacer · à fond vers l’avant : sprint'], ['Glisser à droite', 'Viser'], ['Bouton de tir', 'Tirer (glissez dessus pour viser)']])}`
+        : `${keys([['ZQSD / WASD', 'Se déplacer'], ['Souris', 'Viser · clic gauche : tir · clic droit : visée'], ['Maj', 'Sprint'], ['Espace', 'Saut'], ['C / Ctrl', 'Accroupi'], ['R', 'Recharger'], ['1 · 2 · molette', 'Changer d’arme'], ['V', 'Caméra FPS / TPS'], ['Tab', 'Scores'], ['Échap', 'Pause']])}
+           <p class="note">La réaffectation des touches arrive avec la refonte des interfaces (Phase 6).</p>`,
+      sens: `
         ${range('mouseSens', 'Sensibilité souris', s.mouseSens, 0.2, 6, 0.05)}
         ${range('touchSens', 'Sensibilité tactile', s.touchSens, 0.2, 3, 0.05)}
-        ${check('invertY', 'Inverser l’axe vertical', s.invertY)}
-      </fieldset>
-      <fieldset><legend>Affichage</legend>
-        ${range('fov', 'Champ de vision', s.fov, 70, 110, 1)}
-        <label class="row"><span>Qualité graphique</span><select name="quality">
-          ${(['low', 'medium', 'high'] as const).map((v) => `<option value="${v}"${s.quality === v ? ' selected' : ''}>${{ low: 'Basse (mobile)', medium: 'Moyenne', high: 'Haute' }[v]}</option>`).join('')}
-        </select></label>
-        ${check('showFps', 'Afficher les images/seconde', s.showFps)}
-        ${range('volume', 'Volume', s.volume, 0, 1, 0.05)}
-      </fieldset>
-      <fieldset><legend>Tactile</legend>
-        ${range('touchScale', 'Taille des boutons', s.touchScale, 0.7, 1.4, 0.05)}
-        ${range('touchOpacity', 'Opacité des boutons', s.touchOpacity, 0.3, 1, 0.05)}
-        ${check('leftHanded', 'Disposition gaucher (inversée)', s.leftHanded)}
-        ${check('leftFire', 'Second bouton de tir à gauche', s.leftFire)}
-      </fieldset>
-      <div class="set-actions">
-        <button type="button" id="s-reset">Valeurs par défaut</button>
-        ${settingsFromPause ? '<button type="button" class="cta" id="s-back">Retour à la partie</button>' : ''}
-      </div>`;
+        ${check('invertY', 'Inverser l’axe vertical', s.invertY)}`,
+      access: `
+        ${select('crosshairColor', 'Couleur du réticule', s.crosshairColor, [['#7dfc6a', 'Vert'], ['#ffffff', 'Blanc'], ['#00e5ff', 'Cyan'], ['#ffe14d', 'Jaune'], ['#ff4fd8', 'Magenta']])}
+        ${check('reduceMotion', 'Réduire les mouvements (balancement d’arme, animations)', s.reduceMotion)}`,
+    };
+    form.innerHTML = body[setTab];
     form.oninput = (e) => {
       const el = e.target as HTMLInputElement | HTMLSelectElement;
       const key = el.name as keyof Settings;
@@ -172,22 +290,33 @@ export function mountUi(root: HTMLElement, game: Game) {
       const out = form.querySelector(`output[for="${key}"]`);
       if (out) out.textContent = fmt(key, Number(val));
       game.applySettings();
+      if (key === 'camera') camSel.value = String(val);
     };
     form.onsubmit = (e) => e.preventDefault();
-    (form.querySelector('#s-reset') as HTMLButtonElement).onclick = () => {
+    const reset = form.querySelector('#s-reset') as HTMLButtonElement | null;
+    if (reset) reset.onclick = () => {
       const keep = { camera: game.settings.camera, dummyMode: game.settings.dummyMode };
       Object.assign(game.settings, defaultSettings(), keep);
       game.applySettings();
       renderSettings();
     };
-    const back = form.querySelector('#s-back') as HTMLButtonElement | null;
-    if (back) back.onclick = () => {
-      settingsFromPause = false;
-      menu.style.display = 'none';
-      menu.classList.remove('over');
-      game.resume();
-    };
   }
+
+  // ---------------------------------------------------------------- États
+  const sync = (s: GameState) => {
+    menu.style.display = s === 'menu' ? 'block' : 'none';
+    menu.classList.remove('over');
+    pause.style.display = s === 'paused' ? 'grid' : 'none';
+    if (s === 'menu') {
+      wrap.hidden = true;
+      fromPause = false;
+      refreshTop();
+    }
+  };
+  game.onStateChange = sync;
+  show('play');
+  refreshTop();
+  sync(game.state);
 }
 
 function fmt(key: string, v: number) {
@@ -205,11 +334,15 @@ function check(name: string, label: string, v: boolean) {
   return `<label class="row chk"><span>${label}</span><input type="checkbox" name="${name}" id="s-${name}"${v ? ' checked' : ''}></label>`;
 }
 
+function select(name: string, label: string, v: string, opts: Array<[string, string]>) {
+  return `<label class="row sel"><span>${label}</span><select name="${name}" id="s-${name}">${opts.map(([k, l]) => `<option value="${k}"${k === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
+}
+
 function bar(label: string, v: number, max: number, text?: string) {
   const pct = Math.max(4, Math.min(100, (v / max) * 100));
   return `<div class="stat"><span>${label}</span><i><b style="width:${pct}%"></b></i><em>${text ?? v}</em></div>`;
 }
 
 function keys(list: Array<[string, string]>) {
-  return `<h3>Commandes</h3><dl>${list.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+  return `<dl class="keys">${list.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
 }
