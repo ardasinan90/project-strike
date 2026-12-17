@@ -33,18 +33,21 @@ export class Lobby {
     s.background = new THREE.Color(0x07080b);
     s.fog = new THREE.Fog(0x0a0b10, 9, 34);
 
-    s.add(new THREE.HemisphereLight(0x6a6f88, 0x120d10, 0.55));
-    this.key = new THREE.SpotLight(0xfff1e0, 60, 18, 0.42, 0.6, 1.6);
+    s.add(new THREE.HemisphereLight(0x9eb7dc, 0x120d10, 0.72));
+    this.key = new THREE.SpotLight(0xfff1e0, 78, 22, 0.38, 0.58, 1.5);
     this.key.position.set(-2.6, 5.2, 3.6);
     this.key.target.position.set(0, 1.1, 0);
     this.key.shadow.mapSize.set(1024, 1024);
     this.key.shadow.bias = -0.0005;
     s.add(this.key, this.key.target);
-    this.rimR = new THREE.PointLight(0xff2a2a, 28, 9, 1.6);
+    this.rimR = new THREE.PointLight(0xff2638, 34, 11, 1.45);
     this.rimR.position.set(1.8, 2.3, -1.6);
-    this.rimV = new THREE.PointLight(0x8a4dff, 22, 9, 1.6);
+    this.rimV = new THREE.PointLight(0x7654ff, 26, 11, 1.45);
     this.rimV.position.set(-2.0, 1.6, -1.8);
     s.add(this.rimR, this.rimV);
+    const topLight = new THREE.PointLight(0x9fdcff, 12, 8, 1.8);
+    topLight.position.set(0, 4.2, 0.5);
+    s.add(topLight);
 
     // Sol : grande dalle sombre + plateforme circulaire + anneau lumineux
     const floor = new THREE.Mesh(
@@ -188,10 +191,22 @@ export class Lobby {
   setLook(look: CharacterLook) {
     const old = this.character.root;
     this.turntable.remove(old);
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>();
     old.traverse((o: THREE.Object3D) => {
       const m = o as THREE.Mesh;
-      if (m.isMesh) m.geometry.dispose();
+      if (!m.isMesh) return;
+      geometries.add(m.geometry);
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      mats.forEach((material: THREE.Material) => {
+        materials.add(material);
+        const textured = material as THREE.MeshStandardMaterial;
+        textured.map?.dispose();
+        textured.emissiveMap?.dispose();
+      });
     });
+    geometries.forEach((g) => g.dispose());
+    materials.forEach((m) => m.dispose());
     this.character = createCharacter(look);
     this.character.setIdle(true);
     this.turntable.add(this.character.root);

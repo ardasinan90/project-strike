@@ -30,6 +30,15 @@ export interface CharacterLook {
   horns?: boolean; // cornes sur le casque
   pattern?: 'dragon' | 'circuit' | 'camo' | 'ember';
   limbLights?: boolean; // bandes lumineuses sur bras et jambes
+  scarf?: boolean;
+  gasMask?: boolean;
+  cloak?: boolean;
+  shoulderStyle?: 'standard' | 'heavy' | 'angular';
+  chestCore?: boolean;
+  utilityPouches?: boolean;
+  backRig?: boolean;
+  helmetStripe?: boolean;
+  spikes?: boolean;
 }
 
 /** Compatibilité avec l'ancien format de couleurs. */
@@ -61,15 +70,15 @@ export function createCharacter(input: CharacterLook | CharacterColors): Charact
   const root = new THREE.Group();
   const M = {
     suit: new THREE.MeshStandardMaterial({ color: look.suit, roughness: 0.92 }),
-    armor: new THREE.MeshStandardMaterial({ color: look.armor, roughness: 0.45, metalness: 0.35 }),
+    armor: new THREE.MeshPhysicalMaterial({ color: look.armor, roughness: 0.34, metalness: 0.58, clearcoat: 0.28, clearcoatRoughness: 0.35 }),
     dark: new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.6, metalness: 0.3 }),
     strap: new THREE.MeshStandardMaterial({ color: 0x2a2c2e, roughness: 0.95 }),
     skin: new THREE.MeshStandardMaterial({ color: look.skin, roughness: 0.75 }),
     hair: new THREE.MeshStandardMaterial({ color: look.hair, roughness: 0.9 }),
-    accent: new THREE.MeshStandardMaterial({ color: look.accent, emissive: look.accent, emissiveIntensity: 1.8, roughness: 0.4 }),
+    accent: new THREE.MeshStandardMaterial({ color: look.accent, emissive: look.accent, emissiveIntensity: 1.25, roughness: 0.28, metalness: 0.25 }),
     gun: new THREE.MeshStandardMaterial({ color: 0x1c1e22, roughness: 0.4, metalness: 0.65 }),
     gunMid: new THREE.MeshStandardMaterial({ color: 0x3c4047, roughness: 0.45, metalness: 0.5 }),
-    trim: new THREE.MeshStandardMaterial({ color: look.trim ?? look.armor, roughness: 0.3, metalness: 0.9 }),
+    trim: new THREE.MeshPhysicalMaterial({ color: look.trim ?? look.armor, roughness: 0.24, metalness: 0.88, clearcoat: 0.35 }),
     plate: new THREE.MeshStandardMaterial({ color: look.armor, roughness: 0.45, metalness: 0.35 }),
   };
   if (look.pattern) {
@@ -97,8 +106,8 @@ export function createCharacter(input: CharacterLook | CharacterColors): Charact
     return m;
   };
   const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
-  const cap = (r: number, len: number) => new THREE.CapsuleGeometry(r, len, 4, 10);
-  const sph = (r: number) => new THREE.SphereGeometry(r, 16, 12);
+  const cap = (r: number, len: number) => new THREE.CapsuleGeometry(r, len, 8, 16);
+  const sph = (r: number) => new THREE.SphereGeometry(r, 24, 18);
   const cyl = (r1: number, r2: number, h: number, seg = 12) => new THREE.CylinderGeometry(r1, r2, h, seg);
 
   // ---------------------------------------------------------------- Jambes
@@ -123,6 +132,16 @@ export function createCharacter(input: CharacterLook | CharacterColors): Charact
     add(knee, box(0.12, 0.1, 0.05), M.armor, 0, -0.03, -0.075); // genouillère
     add(knee, box(0.13, 0.1, 0.27), M.dark, 0, -0.43, -0.04); // botte
     add(knee, box(0.135, 0.03, 0.28), M.strap, 0, -0.47, -0.04);
+    // Genouillère sculptée, sangles et renfort latéral pour une silhouette moins cubique.
+    const kneeShell = add(knee, sph(0.075), M.plate, 0, -0.035, -0.095);
+    kneeShell.scale.set(0.92, 0.7, 0.34);
+    add(knee, box(0.15, 0.018, 0.018), M.trim, 0, -0.01, -0.12);
+    add(knee, box(0.025, 0.19, 0.025), M.strap, side * 0.065, -0.22, -0.07);
+    add(knee, box(0.15, 0.035, 0.22), M.dark, 0, -0.42, -0.09); // semelle renforcée
+    if (look.utilityPouches) {
+      add(leg, box(0.09, 0.13, 0.09), M.armor, side * 0.075, -0.19, -0.035, 0, 0, side * -0.08);
+      add(leg, box(0.07, 0.018, 0.012), M.trim, side * 0.075, -0.14, -0.085);
+    }
     legs.push(leg);
     knees.push(knee);
   }
@@ -143,9 +162,37 @@ export function createCharacter(input: CharacterLook | CharacterColors): Charact
   add(chestGroup, box(0.24, 0.02, 0.01), M.accent, 0, 0.42, -0.153);
   add(chestGroup, box(0.012, 0.16, 0.01), M.accent, -0.15, 0.32, -0.152);
   add(chestGroup, box(0.1, 0.06, 0.02), M.dark, 0.09, 0.4, -0.155); // insigne
+  // Plaque pectorale en couches, attaches, boucles et modules tactiques.
+  add(chestGroup, box(0.27, 0.025, 0.025), M.trim, 0, 0.49, -0.151);
+  add(chestGroup, box(0.035, 0.11, 0.026), M.dark, -0.145, 0.28, -0.17);
+  add(chestGroup, box(0.035, 0.11, 0.026), M.dark, 0.145, 0.28, -0.17);
+  for (const x of [-0.145, 0.145]) {
+    add(chestGroup, box(0.045, 0.12, 0.055), M.armor, x, 0.18, -0.17);
+    add(chestGroup, box(0.05, 0.012, 0.012), M.trim, x, 0.22, -0.202);
+  }
+  if (look.chestCore) {
+    const core = add(chestGroup, new THREE.CylinderGeometry(0.035, 0.045, 0.025, 16), M.accent, 0, 0.31, -0.19, Math.PI / 2);
+    core.rotation.x = Math.PI / 2;
+    add(chestGroup, new THREE.TorusGeometry(0.045, 0.008, 6, 20), M.trim, 0, 0.31, -0.205);
+  }
+  if (look.utilityPouches) {
+    for (const x of [-0.22, -0.075, 0.075, 0.22]) {
+      add(chestGroup, box(0.075, 0.105, 0.075), M.strap, x, 0.02, -0.13);
+      add(chestGroup, box(0.055, 0.018, 0.012), M.trim, x, 0.055, -0.174);
+    }
+  }
   for (const side of [-1, 1]) {
     const pad = add(chestGroup, sph(0.09), look.trim ? M.trim : M.armor, side * 0.22, 0.47, 0);
     pad.scale.set(1.1, 0.7, 1.15).multiplyScalar(look.heavy ? 1.4 : 1);
+    const shoulderPlate = add(chestGroup, new THREE.SphereGeometry(0.092, 18, 12), M.plate, side * 0.235, 0.48, -0.012);
+    shoulderPlate.scale.set(1.22, 0.62, 1.08);
+    if (look.shoulderStyle === 'angular' || look.shoulderStyle === 'heavy' || look.heavy) {
+      add(chestGroup, new THREE.BoxGeometry(0.16, 0.035, 0.13), M.trim, side * 0.235, 0.535, -0.025, 0, 0, side * -0.12);
+      add(chestGroup, new THREE.BoxGeometry(0.12, 0.025, 0.025), M.accent, side * 0.235, 0.49, -0.105);
+    }
+    if (look.spikes) {
+      add(chestGroup, new THREE.ConeGeometry(0.025, 0.12, 6), M.trim, side * 0.25, 0.58, 0.015, 0, 0, side * -0.45);
+    }
   }
   if (look.trim) {
     // Liserés métalliques autour de la plaque avant
@@ -154,11 +201,28 @@ export function createCharacter(input: CharacterLook | CharacterColors): Charact
     for (const x of [-0.18, 0.18]) add(chestGroup, box(0.025, 0.34, 0.08), M.trim, x, 0.3, -0.115);
   }
   add(chestGroup, cyl(0.07, 0.085, 0.07), M.suit, 0, 0.5, 0); // col
+  if (look.scarf) {
+    const scarf = add(chestGroup, new THREE.TorusGeometry(0.105, 0.035, 8, 24), M.accent, 0, 0.53, 0.015);
+    scarf.rotation.x = Math.PI / 2;
+  }
+  if (look.cloak) {
+    const cloak = add(chestGroup, new THREE.BoxGeometry(0.38, 0.55, 0.035), M.suit, 0, 0.05, 0.23, -0.08);
+    cloak.scale.set(1, 1.15, 1);
+    add(chestGroup, new THREE.BoxGeometry(0.34, 0.025, 0.02), M.trim, 0, -0.18, 0.21);
+  }
   // Sac à dos + antenne
   add(chestGroup, box(0.3, 0.36, 0.13), M.dark, 0, 0.3, 0.2);
   add(chestGroup, box(0.26, 0.08, 0.1), M.strap, 0, 0.12, 0.21);
   add(chestGroup, cyl(0.006, 0.006, 0.4, 5), M.dark, 0.11, 0.6, 0.22);
   add(chestGroup, sph(0.012), M.accent, 0.11, 0.8, 0.22);
+  if (look.backRig || look.heavy) {
+    add(chestGroup, box(0.34, 0.42, 0.16), M.armor, 0, 0.28, 0.235);
+    add(chestGroup, box(0.38, 0.055, 0.18), M.trim, 0, 0.48, 0.23);
+    for (const side of [-1, 1]) {
+      add(chestGroup, cyl(0.045, 0.045, 0.24, 10), M.dark, side * 0.19, 0.25, 0.25, 0, 0, Math.PI / 2);
+      add(chestGroup, box(0.025, 0.22, 0.04), M.accent, side * 0.19, 0.27, 0.32);
+    }
+  }
 
   // ---------------------------------------------------------------- Tête
   const head = new THREE.Group();
@@ -171,10 +235,14 @@ export function createCharacter(input: CharacterLook | CharacterColors): Charact
   add(head, sph(look.eyes !== undefined ? 0.016 : 0.012), eyeMat, -0.035, 0.12, -0.1); // yeux
   add(head, sph(look.eyes !== undefined ? 0.016 : 0.012), eyeMat, 0.035, 0.12, -0.1);
   if (look.headgear === 'helmet') {
-    const helm = add(head, new THREE.SphereGeometry(0.128, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), M.armor, 0, 0.11, 0);
+    const helm = add(head, new THREE.SphereGeometry(0.128, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.55), M.armor, 0, 0.11, 0);
     helm.scale.set(1, 1.05, 1.08);
     add(head, box(0.22, 0.035, 0.03), M.dark, 0, 0.12, -0.125); // rebord
     add(head, box(0.2, 0.04, 0.02), M.accent, 0, 0.165, -0.12); // visière lumineuse relevée
+    if (look.helmetStripe) {
+      add(head, box(0.035, 0.16, 0.012), M.trim, 0, 0.205, -0.105);
+      add(head, box(0.18, 0.018, 0.018), M.trim, 0, 0.255, -0.045);
+    }
     add(head, box(0.05, 0.05, 0.05), M.dark, 0.11, 0.16, -0.03); // caméra/lampe
     if (look.trim) add(head, box(0.235, 0.02, 0.035), M.trim, 0, 0.098, -0.125);
     if (look.horns) {
@@ -209,6 +277,14 @@ export function createCharacter(input: CharacterLook | CharacterColors): Charact
     add(head, box(0.12, 0.012, 0.01), M.accent, 0, 0.06, -0.116);
     add(head, cyl(0.022, 0.022, 0.03, 8), M.dark, -0.065, 0.045, -0.105, Math.PI / 2);
     add(head, cyl(0.022, 0.022, 0.03, 8), M.dark, 0.065, 0.045, -0.105, Math.PI / 2);
+  }
+  if (look.gasMask) {
+    add(head, new THREE.SphereGeometry(0.075, 16, 12), M.dark, 0, 0.035, -0.09).scale.set(1.12, 0.72, 0.62);
+    for (const side of [-1, 1]) {
+      add(head, cyl(0.032, 0.032, 0.025, 12), M.trim, side * 0.075, 0.025, -0.12, Math.PI / 2);
+      add(head, sph(0.012), M.accent, side * 0.075, 0.025, -0.137);
+    }
+    add(head, box(0.1, 0.018, 0.018), M.trim, 0, -0.01, -0.14);
   }
   if (look.headphones) {
     for (const side of [-1, 1]) add(head, cyl(0.045, 0.045, 0.04, 14), M.dark, side * 0.115, 0.1, 0, 0, 0, Math.PI / 2);
@@ -329,6 +405,10 @@ export const PLAYER_LOOK: CharacterLook = {
   headgear: 'bare',
   mask: true,
   headphones: true,
+  utilityPouches: true,
+  backRig: true,
+  shoulderStyle: 'angular',
+  helmetStripe: true,
 };
 
 /** Mannequin d'entraînement : gris clair et orange sécurité, très lisible. */

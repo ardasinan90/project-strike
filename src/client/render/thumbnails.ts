@@ -7,8 +7,8 @@ import * as THREE from 'three';
 import { createCharacter, CharacterLook } from './character';
 import { GUN_MODELS, buildGun } from './gunModels';
 
-const W = 220;
-const H = 280;
+const W = 280;
+const H = 360;
 
 export function renderThumbnails(
   items: Array<{ id: string; look: CharacterLook; tint: string }>,
@@ -22,19 +22,39 @@ export function renderThumbnails(
   }
   renderer.setPixelRatio(1);
   renderer.setSize(W, H);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   const scene = new THREE.Scene();
-  scene.add(new THREE.HemisphereLight(0x8890a8, 0x15100f, 1.1));
-  const key = new THREE.DirectionalLight(0xfff0e0, 2.6);
-  key.position.set(-1.5, 2.5, 3);
+  scene.add(new THREE.HemisphereLight(0xb9c9e8, 0x17121b, 1.45));
+  const fill = new THREE.DirectionalLight(0xe4efff, 1.35);
+  fill.position.set(2.5, 2.2, 2.8);
+  scene.add(fill);
+  const key = new THREE.DirectionalLight(0xfff0e0, 3.2);
+  key.position.set(-2.2, 3.4, 4.2);
+  key.castShadow = true;
   scene.add(key);
-  const rim = new THREE.PointLight(0xff3030, 6, 6, 1.5);
+  const rim = new THREE.PointLight(0xff3030, 9, 7, 1.5);
   rim.position.set(1.2, 1.8, -1.2);
   scene.add(rim);
-  const camera = new THREE.PerspectiveCamera(26, W / H, 0.1, 20);
-  camera.position.set(0.35, 1.3, 3.6);
-  camera.lookAt(0, 1.05, 0);
+  const camera = new THREE.PerspectiveCamera(34, W / H, 0.1, 20);
+  camera.position.set(0.32, 1.38, 4.35);
+  camera.lookAt(0, 0.98, 0);
+  // Petit socle et halo de studio : les portraits restent transparents et s'intègrent aux cartes.
+  const plinth = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.62, 0.68, 0.07, 40),
+    new THREE.MeshStandardMaterial({ color: 0x171a20, roughness: 0.32, metalness: 0.72 }),
+  );
+  plinth.position.y = -0.035;
+  scene.add(plinth);
+  const halo = new THREE.Mesh(
+    new THREE.TorusGeometry(0.61, 0.012, 8, 64),
+    new THREE.MeshBasicMaterial({ color: 0xff3434 }),
+  );
+  halo.rotation.x = Math.PI / 2;
+  halo.position.y = 0.01;
+  scene.add(halo);
 
   let i = 0;
   const next = () => {
@@ -57,10 +77,22 @@ export function renderThumbnails(
       /* ignoré */
     }
     scene.remove(ch.root);
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>();
     ch.root.traverse((o: THREE.Object3D) => {
       const m = o as THREE.Mesh;
-      if (m.isMesh) m.geometry.dispose();
+      if (!m.isMesh) return;
+      geometries.add(m.geometry);
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      mats.forEach((material: THREE.Material) => {
+        materials.add(material);
+        const textured = material as THREE.MeshStandardMaterial;
+        textured.map?.dispose();
+        textured.emissiveMap?.dispose();
+      });
     });
+    geometries.forEach((g) => g.dispose());
+    materials.forEach((m) => m.dispose());
     requestAnimationFrame(next); // une image par trame : pas de blocage de l'interface
   };
   requestAnimationFrame(next);
