@@ -23,6 +23,7 @@ const I = {
   swap: '<svg viewBox="0 0 24 24"><path d="M4 8h13l-3-3M20 16H7l3 3" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>',
   cam: '<svg viewBox="0 0 24 24"><circle cx="12" cy="9" r="3.5" fill="currentColor"/><path d="M5 21c1-4 4-6 7-6s6 2 7 6" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
   sprint: '<svg viewBox="0 0 24 24"><path d="M13 3l-6 10h5l-1 8 6-10h-5z" fill="currentColor"/></svg>',
+  buy: '<svg viewBox="0 0 24 24"><path d="M3 4h3l2 11h11l2-8H7" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="19" r="1.6" fill="currentColor"/><circle cx="17" cy="19" r="1.6" fill="currentColor"/></svg>',
   pause: '<svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" fill="currentColor"/><rect x="14" y="5" width="4" height="14" fill="currentColor"/></svg>',
 };
 
@@ -37,6 +38,7 @@ const BUTTONS: Btn[] = [
   { id: 'cam', label: 'Caméra', icon: I.cam, cls: 'tb-cam' },
   { id: 'sprint', label: 'Sprint', icon: I.sprint, cls: 'tb-sprint' },
   { id: 'pause', label: 'Pause', icon: I.pause, cls: 'tb-pause' },
+  { id: 'buy', label: 'Armurerie', icon: I.buy, cls: 'tb-buy' },
 ];
 
 export class TouchControls {
@@ -140,6 +142,7 @@ export class TouchControls {
         case 'swap': this.state.cycleWeapon = true; break;
         case 'cam': this.state.toggleCam = true; break;
         case 'pause': this.onPause?.(); break;
+        case 'buy': this.state.buy = true; break;
       }
       return;
     }

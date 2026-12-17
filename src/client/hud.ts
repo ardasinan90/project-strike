@@ -58,6 +58,8 @@ export class Hud {
       <div class="h-feed"></div>
       <div class="h-cam"></div>
       <div class="h-fps"></div>
+      <div class="h-scope"><i></i></div>
+      <div class="h-charge"><i></i></div>
       <div class="h-ch"><i class="l"></i><i class="r"></i><i class="u"></i><i class="d"></i><i class="dot"></i></div>
       <div class="h-hit"><i></i><i></i><i></i><i></i></div>
       <div class="h-dmg"></div>
@@ -161,6 +163,18 @@ export class Hud {
     this.feed.prepend(el);
     while (this.feed.children.length > 4) this.feed.lastElementChild!.remove();
     setTimeout(() => el.remove(), 4000);
+  }
+
+  /** Jauge de charge / mise en rotation sous le réticule (null = masquée). */
+  setCharge(p: number | null) {
+    const el = this.root.querySelector('.h-charge') as HTMLElement;
+    el.classList.toggle('on', p !== null);
+    if (p !== null) el.style.setProperty('--p', String(p));
+  }
+
+  /** Vue à travers la lunette (snipers) quand la visée est complète. */
+  setScope(on: boolean) {
+    this.root.classList.toggle('scoped', on);
   }
 
   setCrosshairColor(c: string) {

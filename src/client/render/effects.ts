@@ -24,6 +24,8 @@ export class Effects {
   private sparkColor: Float32Array;
   private sparkGeo: THREE.BufferGeometry;
   private sparkIdx = 0;
+  private laserLine: THREE.Line;
+
 
   constructor(scene: THREE.Scene) {
     // Traçantes : segments de ligne en couleurs atténuées progressivement.
@@ -75,6 +77,29 @@ export class Effects {
     pts.frustumCulled = false;
     scene.add(pts);
     for (let i = 0; i < MAX_SPARKS; i++) this.sparkPos[i * 3 + 1] = -100;
+
+    // Rayon d'avertissement des armes à charge (visible par tous).
+    const lg = new THREE.BufferGeometry();
+    lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+    this.laserLine = new THREE.Line(
+      lg,
+      new THREE.LineBasicMaterial({ color: 0xff2a2a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }),
+    );
+    this.laserLine.frustumCulled = false;
+    scene.add(this.laserLine);
+  }
+
+  /** Affiche (ou masque avec null) le rayon de visée d'une arme en charge. */
+  laser(from: V3 | null, to: V3 | null, intensity: number) {
+    const m = this.laserLine.material as THREE.LineBasicMaterial;
+    if (!from || !to) {
+      m.opacity = 0;
+      return;
+    }
+    const a = this.laserLine.geometry.attributes.position.array as Float32Array;
+    a.set([...from, ...to]);
+    this.laserLine.geometry.attributes.position.needsUpdate = true;
+    m.opacity = 0.35 + intensity * 0.65 * (0.7 + Math.random() * 0.3);
   }
 
   tracer(from: THREE.Vector3, to: V3, enemy = false) {

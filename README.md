@@ -1,5 +1,25 @@
 # PROJECT STRIKE
 
+## Refonte V3 — avancement
+
+| Phase V3 | État |
+|---|---|
+| 1. Sauvegarde et audit | Fait — branche `sauvegarde-v2` |
+| 2. Écran des modes | **Fait** : 5 grandes cartes illustrées (Compétitif, Partie rapide, Deathmatch, Entraînement, Personnalisée), joueurs, durée, sélection ; les modes en ligne sont verrouillés avec une explication |
+| 3. Salon multijoueur | À faire — nécessite un serveur hébergé (choix d'hébergement à valider) |
+| 4. Phase d'achat et arsenal | **Fait** : 31 armes distinctes en 7 catégories, modèles 3D générés en code, images, aperçu rotatif, catalogue (recherche, filtres, tris, comparaison), menu d'achat (solde, chrono 30 s, remplacement, annulation), économie de manche testée. Validation locale en entraînement ; validation serveur quand le multijoueur existera |
+| 5. Cartes (6) | À faire — Forge-7 seule pour l'instant |
+| 6. Synchronisation multijoueur | À faire |
+| 7. Optimisation mobile et tests | Continue — 42 tests |
+
+Armes particulières : Requiem .50 Élite (tir à la tête mortel à toute distance),
+Jugement RG (tir au corps mortel, mais 8 000 crédits, 1 balle par chargeur,
+0,9 s de charge signalée par un son et un rayon visible, rechargement 4,5 s),
+Fléau M6 (0,7 s de mise en rotation). Aucune arme ne traverse les murs.
+
+Touches ajoutées : **B** rouvre l'armurerie en entraînement « accès libre ».
+
+
 ## Refonte V2 — avancement
 
 | Phase V2 | État |
@@ -130,7 +150,7 @@ src/
     render/            world (carte), textures procédurales, viewmodel (arme FPS),
                        character (modèles), effects (traçantes, impacts)
   main.ts
-tests/                 25 tests (node:test) : logique partagée, progression, skins
+tests/                 42 tests (node:test) : logique partagée, progression, skins, arsenal, économie
 ```
 
 ## Choix techniques
@@ -152,7 +172,7 @@ tests/                 25 tests (node:test) : logique partagée, progression, sk
 
 ## Tester
 
-1. `npm test` doit afficher 25 tests réussis.
+1. `npm test` doit afficher 42 tests réussis.
 2. `npm run dev`, puis : déplacements et collisions contre murs/caisses,
    escalier de la plateforme B, saut, accroupi sous le linteau des portes du mid.
 3. Tir au fusil en coup par coup sur le mannequin statique : 3 balles au corps

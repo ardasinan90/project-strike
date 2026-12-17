@@ -18,6 +18,11 @@ export interface WeaponState {
   lastShotAt: number;
   /** Pour les armes semi-auto : la gâchette doit être relâchée entre deux tirs. */
   triggerReleased: boolean;
+  /** Gâchette enfoncée et depuis quand (charge, mise en rotation). */
+  down: boolean;
+  heldSince: number | null;
+  /** Balles restant à tirer dans la rafale en cours (mode 'burst'). */
+  burstLeft: number;
 }
 
 export function createWeaponState(def: WeaponDef, now = 0): WeaponState {
@@ -31,6 +36,9 @@ export function createWeaponState(def: WeaponDef, now = 0): WeaponState {
     burstIndex: 0,
     lastShotAt: -Infinity,
     triggerReleased: true,
+    down: false,
+    heldSince: null,
+    burstLeft: 0,
   };
 }
 
@@ -53,32 +61,67 @@ export function tickWeapon(s: WeaponState, now: number) {
   if (now - s.lastShotAt > fireInterval(s.def) * 2.2) s.burstIndex = 0;
 }
 
-export type FireResult = 'fired' | 'empty' | 'cooldown' | 'busy' | 'trigger';
+export type FireResult = 'fired' | 'empty' | 'cooldown' | 'busy' | 'trigger' | 'charging' | 'spinning';
+
+/** Progression de la charge ou de la mise en rotation (0..1), ou null si sans objet. */
+export function chargeProgress(s: WeaponState, now: number): number | null {
+  const need = s.def.chargeTime ?? s.def.spinUp;
+  if (!need || s.heldSince === null || s.reloadEndsAt !== null) return null;
+  return Math.min(1, (now - s.heldSince) / need);
+}
 
 /**
  * Tente de tirer. `triggerDown` doit refléter l'état de la gâchette.
  * Retourne 'fired' si une balle part (le chargeur est décrémenté).
+ * - semi : un tir par appui ;
+ * - auto : tir continu ;
+ * - burst : un appui déclenche une rafale complète de `burst` balles ;
+ * - spinUp / chargeTime : la gâchette doit être tenue avant le tir.
  */
 export function tryFire(s: WeaponState, now: number, triggerDown: boolean): FireResult {
-  if (!triggerDown) {
-    s.triggerReleased = true;
-    return 'trigger';
+  const def = s.def;
+  if (triggerDown && !s.down) {
+    s.down = true;
+    s.heldSince = now;
+    if (def.mode === 'burst' && s.burstLeft === 0 && s.triggerReleased) s.burstLeft = def.burst ?? 3;
   }
-  if (s.def.mode === 'semi' && !s.triggerReleased) return 'trigger';
-  if (now < s.drawEndsAt || s.reloadEndsAt !== null) return 'busy';
+  if (!triggerDown) {
+    s.down = false;
+    s.heldSince = null;
+    s.triggerReleased = true;
+    if (def.mode !== 'burst' || s.burstLeft === 0) return 'trigger';
+  }
+  if (def.mode === 'burst' && s.burstLeft === 0) return 'trigger';
+  if (def.mode === 'semi' && !s.triggerReleased) return 'trigger';
+  if (now < s.drawEndsAt || s.reloadEndsAt !== null) {
+    s.burstLeft = 0;
+    return 'busy';
+  }
   if (now < s.nextFireAt) return 'cooldown';
   if (s.mag <= 0) {
     s.triggerReleased = false;
+    s.burstLeft = 0;
     return 'empty';
   }
+  if (def.spinUp && s.heldSince !== null && now - s.heldSince < def.spinUp) return 'spinning';
+  if (def.chargeTime && (s.heldSince === null || now - s.heldSince < def.chargeTime)) return 'charging';
   s.mag -= 1;
-  // Pas de cumul de « crédit » de tir si la gâchette était relâchée longtemps.
   // Cadence exacte d'une image à l'autre, sans cumuler de crédit après une pause.
-  const iv = fireInterval(s.def);
+  const iv = fireInterval(def);
   s.nextFireAt = now - s.nextFireAt < iv ? s.nextFireAt + iv : now + iv;
   s.lastShotAt = now;
   s.burstIndex += 1;
-  s.triggerReleased = false;
+  if (def.mode === 'burst') {
+    s.burstLeft -= 1;
+    if (s.burstLeft <= 0) {
+      s.burstLeft = 0;
+      s.triggerReleased = false;
+      s.nextFireAt = now + iv + 0.22; // pause entre deux rafales
+    }
+  } else {
+    s.triggerReleased = def.mode === 'auto';
+  }
+  if (def.chargeTime) s.heldSince = null; // il faut recharger le tir suivant
   return 'fired';
 }
 
@@ -97,6 +140,7 @@ export function drawWeapon(s: WeaponState, now: number) {
   s.reloadEndsAt = null;
   s.drawEndsAt = now + s.def.drawTime;
   s.burstIndex = 0;
+  s.burstLeft = 0;
   s.triggerReleased = false;
 }
 

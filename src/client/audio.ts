@@ -81,11 +81,21 @@ export class Sfx {
     o.stop(t + dur + 0.02);
   }
 
-  shot(weapon: string) {
+  shot(weapon: string, category = 'rifle') {
     const d = this.out(0, 0.9);
     if (!d) return;
     const t = this.ctx!.currentTime;
-    if (weapon === 'p9') {
+    if (category === 'sniper' || category === 'special') {
+      this.noise(d, t, 0.5, 900, 0.5, 1.2);
+      this.tone(d, t, 0.25, 90, 30, 1.2, 'triangle');
+      if (category === 'special') this.tone(d, t, 0.4, 2400, 300, 0.4, 'sawtooth');
+    } else if (category === 'shotgun') {
+      this.noise(d, t, 0.3, 700, 0.4, 1.2);
+      this.tone(d, t, 0.15, 110, 40, 1.0, 'triangle');
+    } else if (category === 'smg' || category === 'lmg') {
+      this.noise(d, t, 0.1, category === 'smg' ? 2200 : 1300, 0.7, 0.9);
+      this.tone(d, t, 0.06, 160, 60, 0.7, 'triangle');
+    } else if (category === 'pistol' || weapon === 'p9') {
       this.noise(d, t, 0.09, 2600, 0.8, 0.9);
       this.tone(d, t, 0.06, 220, 70, 0.7, 'triangle');
     } else {
@@ -158,6 +168,35 @@ export class Sfx {
     const d = this.out(0, 0.3);
     if (!d) return;
     this.noise(d, this.ctx!.currentTime, 0.12, 220, 1, 1, 'lowpass');
+  }
+
+  private chargeOsc: OscillatorNode | null = null;
+
+  /** Son de charge (montée) ou de mise en rotation, audible par les adversaires. */
+  charge(duration: number, electric: boolean) {
+    this.stopCharge();
+    const d = this.out(0, 0.35);
+    if (!d || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    o.type = electric ? 'sawtooth' : 'triangle';
+    o.frequency.setValueAtTime(electric ? 120 : 60, t);
+    o.frequency.exponentialRampToValueAtTime(electric ? 1400 : 420, t + duration);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.exponentialRampToValueAtTime(0.5, t + duration);
+    o.connect(g).connect(d);
+    o.start(t);
+    this.chargeOsc = o;
+  }
+
+  stopCharge() {
+    try {
+      this.chargeOsc?.stop();
+    } catch {
+      /* déjà arrêté */
+    }
+    this.chargeOsc = null;
   }
 
   ui() {

@@ -20,6 +20,7 @@ export interface InputState {
   switchTo: number | null; // impulsion (1, 2)
   cycleWeapon: boolean; // impulsion
   scoreboard: boolean;
+  buy: boolean; // impulsion : rouvrir l'armurerie
 }
 
 export function createInput(): InputState {
@@ -28,6 +29,7 @@ export function createInput(): InputState {
     fire: false, ads: false, sprint: false, crouch: false,
     jump: false, reload: false, toggleCam: false, switchTo: null, cycleWeapon: false,
     scoreboard: false,
+    buy: false,
   };
 }
 
@@ -40,6 +42,7 @@ export function consumeImpulses(i: InputState) {
   i.toggleCam = false;
   i.switchTo = null;
   i.cycleWeapon = false;
+  i.buy = false;
 }
 
 /** Clavier + souris avec verrouillage du pointeur. */
@@ -129,6 +132,7 @@ export class DesktopInput {
       case 'Digit1': s.switchTo = 1; break;
       case 'Digit2': s.switchTo = 2; break;
       case 'KeyQ': s.cycleWeapon = true; break;
+      case 'KeyB': s.buy = true; break;
       case 'Escape': case 'KeyP': if (this.freeLook) this.onPauseRequest?.(); break;
     }
     this.refreshMove();

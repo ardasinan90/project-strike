@@ -38,6 +38,15 @@ export class Player {
     this.weapons = LOADOUT.map((id) => createWeaponState(WEAPONS[id]));
   }
 
+  /** Remplace l'armement (achat / choix en entraînement). primary peut être absent. */
+  setLoadout(primary: string | null, secondary: string, now: number) {
+    const ids = [primary, secondary].filter((x): x is string => !!x && !!WEAPONS[x]);
+    this.weapons = ids.map((id) => createWeaponState(WEAPONS[id], now));
+    this.current = 0;
+    drawWeapon(this.weapon, now);
+    this.bloom = 0;
+  }
+
   get weapon(): WeaponState {
     return this.weapons[this.current];
   }

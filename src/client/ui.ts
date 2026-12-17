@@ -6,7 +6,10 @@
  * visibles mais désactivées, avec la phase où elles arrivent.
  */
 import type { Game, GameState } from './game';
-import { WEAPONS } from '../shared/weapons';
+import { WEAPONS, WEAPON_LIST, CATEGORIES, displayStats } from '../shared/weapons';
+import { MODES, ModeInfo, modeArt } from './modes';
+import { GunPreview } from './render/thumbnails';
+import { ensureGunThumbs, gunCard, statBars, catLabel } from './weaponUi';
 import { REWARDS } from '../shared/progression';
 import { Settings, defaultSettings } from './settings';
 import { SKINS, RARITY, skinPrice, findSkin } from '../shared/cosmetics';
@@ -23,7 +26,7 @@ const ICON = {
   lock: '<svg viewBox="0 0 24 24" class="lk"><rect x="5" y="11" width="14" height="10" rx="2" fill="currentColor"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
 };
 
-type Tab = 'play' | 'skins' | 'arsenal' | 'profile';
+type Tab = 'play' | 'modes' | 'skins' | 'arsenal' | 'profile';
 const NAV: Array<{ id: Tab | null; label: string; phase?: string }> = [
   { id: 'play', label: 'Jouer' },
   { id: 'skins', label: 'Skins' },
@@ -66,19 +69,25 @@ export function mountUi(root: HTMLElement, game: Game) {
 
     <section class="pane" data-p="play">
       <div class="play-col">
-        <button class="big-play" id="b-start">${ICON.play}<span><b>Jouer</b><small>Duel d’entraînement</small></span></button>
-        <div class="modes">
-          <div class="mode on"><b>Duel d’entraînement</b><span>Contre un mannequin · hors ligne</span>
-            <div class="opts">
-              <label>Mannequin<select id="o-dummy"><option value="duel">Riposte (il tire)</option><option value="strafe">Mobile</option><option value="static">Statique</option></select></label>
-              <label>Caméra<select id="o-cam"><option value="fps">Première personne</option><option value="tps">Troisième personne</option></select></label>
-            </div>
-          </div>
-          <div class="mode off" aria-disabled="true"><b>${ICON.lock} Compétitif 5v5 · Partie rapide · Personnalisée</b><span>Nécessitent le serveur multijoueur, pas encore en ligne.</span></div>
-        </div>
-        <div class="map-card"><div class="map-thumb"></div><div><small>Carte</small><b>Forge-7</b><span>Zone industrielle · sites A et B</span></div></div>
+        <button class="big-play" id="b-modes">${ICON.play}<span><b>Jouer</b><small>Choisir un mode de jeu</small></span></button>
+        <button class="quick" id="b-quick"><small>Relancer</small><b>Entraînement · Forge-7</b></button>
       </div>
       <p class="spin-hint">Glissez sur le personnage pour le faire pivoter</p>
+    </section>
+
+    <section class="pane" data-p="modes">
+      <div class="modes-wrap">
+        <div class="mw-head"><button class="ghost back" id="m-back">← Retour</button><h1>Modes de jeu</h1></div>
+        <div class="mode-cards">${MODES.map((m) => `
+          <button class="mode-card${m.available ? '' : ' locked'}" data-m="${m.id}" style="--mc:${m.color}">
+            <span class="mc-art">${modeArt(m.id, m.color)}</span>
+            <span class="mc-txt"><b>${m.name}</b><span>${m.tagline}</span>
+              <small>${m.players} · ${m.duration}</small>
+              ${m.available ? '<em class="go">Sélectionner</em>' : `<em class="lock">${ICON.lock} Bientôt</em>`}</span>
+          </button>`).join('')}
+        </div>
+        <div class="mode-panel" id="mode-panel"></div>
+      </div>
     </section>
 
     <section class="pane" data-p="skins">
@@ -91,15 +100,19 @@ export function mountUi(root: HTMLElement, game: Game) {
     </section>
 
     <section class="pane" data-p="arsenal">
-      <div class="sheet">
-        <h1>Arsenal</h1>
-        <p class="lead">Armes jouables actuellement. La refonte de l’arsenal (100 armes, raretés, skins, aperçus) est la Phase 4.</p>
-        <div class="guns">${Object.values(WEAPONS).map((w) => `
-          <article><h3>${w.name}</h3><p>${w.mode === 'auto' ? 'Automatique' : 'Semi-automatique'} · emplacement ${w.slot}</p>
-          ${bar('Dégâts', w.damage, 40)}${bar('Cadence', w.rpm, 900, `${w.rpm} cpm`)}
-          ${bar('Chargeur', w.magSize, 40)}${bar('Mobilité', Math.round(w.moveSpeedFactor * 100), 100, `${Math.round(w.moveSpeedFactor * 100)} %`)}
-          <p class="mult">Tête ×${w.zoneMultiplier.head} · Corps ×1 · Jambes ×${w.zoneMultiplier.legs} · Recharge ${w.reloadTime} s</p></article>`).join('')}
+      <div class="ars">
+        <div class="ars-main">
+          <div class="ars-head"><h1>Arsenal <span>(${WEAPON_LIST.length})</span></h1>
+            <input type="search" id="a-search" placeholder="Rechercher une arme…" aria-label="Rechercher une arme">
+            <select id="a-sort" aria-label="Trier"><option value="price">Prix croissant</option><option value="-price">Prix décroissant</option><option value="power">Puissance (dégâts/s)</option><option value="tier">Rareté</option></select>
+          </div>
+          <div class="chips" id="a-cats"><button class="chip on" data-c="all">Toutes</button>${CATEGORIES.map((c) => `<button class="chip" data-c="${c.id}">${c.label}</button>`).join('')}</div>
+          <div class="ars-grid" id="a-grid"></div>
         </div>
+        <aside class="ars-side">
+          <div class="b-prev" id="a-prev"></div>
+          <div id="a-detail"></div>
+        </aside>
       </div>
     </section>
 
@@ -156,11 +169,13 @@ export function mountUi(root: HTMLElement, game: Game) {
   const show = (t: Tab) => {
     tab = t;
     notif.hidden = true;
-    menu.querySelectorAll<HTMLButtonElement>('.tab[data-t]').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
+    menu.querySelectorAll<HTMLButtonElement>('.tab[data-t]').forEach((b) => b.classList.toggle('on', b.dataset.t === (t === 'modes' ? 'play' : t)));
     menu.querySelectorAll<HTMLElement>('.pane').forEach((el) => el.classList.toggle('on', el.dataset.p === t));
-    menu.classList.toggle('sheet-open', t === 'arsenal' || t === 'profile');
+    menu.classList.toggle('sheet-open', t === 'arsenal' || t === 'profile' || t === 'modes');
     menu.classList.toggle('skins-open', t === 'skins');
     if (t === 'profile') renderProfile();
+    if (t === 'arsenal') openArsenal();
+    menu.classList.toggle('modes-open', t === 'modes');
     if (t === 'skins') openSkins();
     else game.lobby.setLook(lookFor(profile.data.equipped));
   };
@@ -172,20 +187,124 @@ export function mountUi(root: HTMLElement, game: Game) {
     };
   });
 
-  const dummySel = q<HTMLSelectElement>('#o-dummy');
-  const camSel = q<HTMLSelectElement>('#o-cam');
-  dummySel.value = game.settings.dummyMode;
-  camSel.value = game.settings.camera;
-  dummySel.onchange = () => {
-    game.settings.dummyMode = dummySel.value as Settings['dummyMode'];
-    game.applySettings();
+  // ---------------------------------------------------------------- Modes
+  let budget: number | null = null;
+  let modeSel: ModeInfo['id'] = 'training';
+  const launch = (primary?: string) => game.start({ budget, primary });
+  q('#b-modes').onclick = () => {
+    game.sfx.unlock();
+    game.sfx.ui();
+    show('modes');
   };
-  camSel.onchange = () => {
-    game.settings.camera = camSel.value as Settings['camera'];
-    game.applySettings();
-  };
+  q('#b-quick').onclick = () => launch();
+  q('#m-back').onclick = () => show('play');
+  menu.querySelectorAll<HTMLButtonElement>('.mode-card').forEach((c) => {
+    c.onclick = () => {
+      modeSel = c.dataset.m as ModeInfo['id'];
+      game.sfx.ui();
+      renderModePanel();
+    };
+  });
 
-  q('#b-start').onclick = () => game.start();
+  function renderModePanel() {
+    menu.querySelectorAll<HTMLElement>('.mode-card').forEach((c) => c.classList.toggle('sel', c.dataset.m === modeSel));
+    const m = MODES.find((x) => x.id === modeSel)!;
+    const el = q('#mode-panel');
+    if (!m.available) {
+      el.innerHTML = `<h2>${m.name}</h2><p class="mp-lock">${ICON.lock} ${m.lockReason}</p><p class="mp-note">${m.players} · ${m.duration}</p>`;
+      return;
+    }
+    const s = game.settings;
+    el.innerHTML = `
+      <h2>${m.name}</h2>
+      <div class="mp-grid">
+        <div class="mp-map"><div class="map-thumb"></div><div><small>Carte</small><b>Forge-7</b><span>Zone industrielle · sites A et B</span></div></div>
+        <label>Mannequin<select id="o-dummy"><option value="duel">Riposte (il tire)</option><option value="strafe">Mobile</option><option value="static">Statique</option></select></label>
+        <label>Armes<select id="o-budget"><option value="free">Accès libre (test des armes)</option><option value="800">Manche simulée · 800 crédits</option><option value="2900">Manche simulée · 2 900 crédits</option><option value="4500">Manche simulée · 4 500 crédits</option><option value="9000">Manche simulée · 9 000 crédits</option></select></label>
+        <label>Caméra<select id="o-cam"><option value="fps">Première personne</option><option value="tps">Troisième personne</option></select></label>
+      </div>
+      <p class="mp-note">Les autres cartes (Desert Vale, Frostpoint, Neon City, Harbor, Sanctuary) arrivent en phase 5.</p>
+      <button class="cta" id="b-start">${ICON.play} Lancer l’entraînement</button>`;
+    const dummySel = q<HTMLSelectElement>('#o-dummy');
+    const camSel = q<HTMLSelectElement>('#o-cam');
+    const budSel = q<HTMLSelectElement>('#o-budget');
+    dummySel.value = s.dummyMode;
+    camSel.value = s.camera;
+    budSel.value = budget === null ? 'free' : String(budget);
+    dummySel.onchange = () => {
+      s.dummyMode = dummySel.value as Settings['dummyMode'];
+      game.applySettings();
+    };
+    camSel.onchange = () => {
+      s.camera = camSel.value as Settings['camera'];
+      game.applySettings();
+    };
+    budSel.onchange = () => (budget = budSel.value === 'free' ? null : Number(budSel.value));
+    q('#b-start').onclick = () => launch();
+  }
+  renderModePanel();
+
+  // ---------------------------------------------------------------- Arsenal
+  let aCat: string = 'all';
+  let aSel = 'vk7';
+  let aCompare: string | null = null;
+  let arsPreview: GunPreview | null = null;
+  const tierRank: Record<string, number> = { common: 0, rare: 1, epic: 2, legendary: 3, mythic: 4 };
+  menu.querySelectorAll<HTMLButtonElement>('#a-cats .chip').forEach((c) => {
+    c.onclick = () => {
+      aCat = c.dataset.c!;
+      menu.querySelectorAll('#a-cats .chip').forEach((x) => x.classList.toggle('on', x === c));
+      renderArsenal();
+    };
+  });
+  q<HTMLInputElement>('#a-search').oninput = () => renderArsenal();
+  q<HTMLSelectElement>('#a-sort').onchange = () => renderArsenal();
+
+  function openArsenal() {
+    if (!arsPreview) arsPreview = new GunPreview(q('#a-prev'));
+    renderArsenal();
+    requestAnimationFrame(() => arsPreview!.show(aSel));
+  }
+
+  function renderArsenal() {
+    const term = q<HTMLInputElement>('#a-search').value.trim().toLowerCase();
+    const sort = q<HTMLSelectElement>('#a-sort').value;
+    const list = WEAPON_LIST.filter((w) => (aCat === 'all' || w.category === aCat) && (!term || w.name.toLowerCase().includes(term)))
+      .sort((a, b) => sort === 'price' ? a.price - b.price : sort === '-price' ? b.price - a.price
+        : sort === 'power' ? displayStats(b).power - displayStats(a).power : tierRank[b.tier] - tierRank[a.tier] || a.price - b.price);
+    const grid = q('#a-grid');
+    grid.innerHTML = list.length ? list.map((w) => gunCard(w, aCompare === w.id ? '<span class="g-tag">Référence</span>' : '', w.id === aSel)).join('') : '<p class="empty">Aucune arme ne correspond.</p>';
+    grid.querySelectorAll<HTMLButtonElement>('.gun-card').forEach((b) => {
+      b.onclick = () => {
+        aSel = b.dataset.w!;
+        game.sfx.ui();
+        renderArsenal();
+        arsPreview?.show(aSel);
+      };
+    });
+    ensureGunThumbs(grid);
+    const w = WEAPONS[aSel];
+    const other = aCompare && aCompare !== aSel ? WEAPONS[aCompare] : undefined;
+    const r = RARITY[w.tier];
+    q('#a-detail').innerHTML = `
+      <div class="b-name"><span class="rar" style="--rc:${r.color}">${r.label}</span><h3>${w.name}</h3><small>${catLabel(w)} · ${fmtInt(w.price)} crédits de manche</small></div>
+      <p class="b-desc">${w.description}</p>
+      ${other ? `<p class="cmp-note">Écarts par rapport à la référence <b>${other.name}</b></p>` : aCompare === aSel ? '<p class="cmp-note">Référence de comparaison : sélectionnez une autre arme pour voir les écarts.</p>' : ''}
+      ${statBars(w, other)}
+      <div class="ars-actions">
+        <button class="cta" id="a-try">Essayer en entraînement</button>
+        <button class="ghost" id="a-cmp">${aCompare === aSel ? 'Retirer la référence' : aCompare ? 'Prendre comme référence' : 'Comparer avec une autre arme'}</button>
+      </div>`;
+    q('#a-try').onclick = () => {
+      budget = null;
+      launch(aSel);
+    };
+    q('#a-cmp').onclick = () => {
+      // L'arme choisie devient la référence ; les autres affichent leur écart avec elle.
+      aCompare = aCompare === aSel ? null : aSel;
+      renderArsenal();
+    };
+  }
   q('#p-resume').onclick = () => game.resume();
   q('#p-quit').onclick = () => game.quitToMenu();
 
@@ -215,10 +334,10 @@ export function mountUi(root: HTMLElement, game: Game) {
     }
   }
 
-  menu.querySelectorAll<HTMLButtonElement>('.chip').forEach((c) => {
+  menu.querySelectorAll<HTMLButtonElement>('.sk-head .chip').forEach((c) => {
     c.onclick = () => {
       filter = c.dataset.f as 'all' | 'owned';
-      menu.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === c));
+      menu.querySelectorAll('.sk-head .chip').forEach((x) => x.classList.toggle('on', x === c));
       renderSkins();
     };
   });
@@ -426,7 +545,6 @@ export function mountUi(root: HTMLElement, game: Game) {
       const out = form.querySelector(`output[for="${key}"]`);
       if (out) out.textContent = fmt(key, Number(val));
       game.applySettings();
-      if (key === 'camera') camSel.value = String(val);
     };
     form.onsubmit = (e) => e.preventDefault();
     const reset = form.querySelector('#s-reset') as HTMLButtonElement | null;
@@ -472,11 +590,6 @@ function check(name: string, label: string, v: boolean) {
 
 function select(name: string, label: string, v: string, opts: Array<[string, string]>) {
   return `<label class="row sel"><span>${label}</span><select name="${name}" id="s-${name}">${opts.map(([k, l]) => `<option value="${k}"${k === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
-}
-
-function bar(label: string, v: number, max: number, text?: string) {
-  const pct = Math.max(4, Math.min(100, (v / max) * 100));
-  return `<div class="stat"><span>${label}</span><i><b style="width:${pct}%"></b></i><em>${text ?? v}</em></div>`;
 }
 
 function keys(list: Array<[string, string]>) {

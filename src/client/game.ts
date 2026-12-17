@@ -7,9 +7,9 @@
  */
 import * as THREE from 'three';
 import { SOLIDS, SPAWN_ATTACK, DUEL_SPOTS } from '../shared/mapData';
-import { V3, rayAABB, DEG } from '../shared/math';
+import { V3, rayAABB, DEG, dirFromAngles } from '../shared/math';
 import { computeDamage, applyDamage } from '../shared/damage';
-import { tryFire, startReload, isReloading } from '../shared/weaponState';
+import { tryFire, startReload, isReloading, chargeProgress } from '../shared/weaponState';
 import { HitZone } from '../shared/weapons';
 import { buildWorld, WorldScene } from './render/world';
 import { Viewmodel } from './render/viewmodel';
@@ -17,6 +17,8 @@ import { Effects } from './render/effects';
 import { createCharacter, Character, DUMMY_LOOK } from './render/character';
 import { Lobby } from './render/lobby';
 import { ProfileStore } from './profile';
+import { BuyMenu } from './buyMenu';
+import { BuyState, newBuyState, buyWeapon, ECONOMY } from '../shared/economy';
 import { lookFor } from './skins';
 import { Player } from './player';
 import { Dummy } from './dummy';
@@ -26,11 +28,40 @@ import { TouchControls } from './touch';
 import { Sfx } from './audio';
 import { Settings, saveSettings, isTouchDevice } from './settings';
 
-export type GameState = 'menu' | 'playing' | 'paused' | 'dead';
+export type GameState = 'menu' | 'playing' | 'paused' | 'dead' | 'buy';
+
+/** Options du mode Entraînement. */
+export interface TrainingOptions {
+  /** Budget de la phase d'achat ; null = armes en libre accès. */
+  budget: number | null;
+  /** Arme à pré-équiper (bouton « Essayer » de l'arsenal). */
+  primary?: string;
+}
 
 const MAX_RANGE = 200;
 
 /** Convertit un champ de vision horizontal (référence 16:9) en vertical. */
+/** Perturbe une direction dans un cône (plombs de fusil à pompe). */
+function jitter(d: V3, cone: number): V3 {
+  const r = cone * Math.sqrt(Math.random());
+  const a = Math.random() * Math.PI * 2;
+  // Base orthonormée autour de d
+  const up: V3 = Math.abs(d[1]) < 0.95 ? [0, 1, 0] : [1, 0, 0];
+  const ux = d[1] * up[2] - d[2] * up[1];
+  const uy = d[2] * up[0] - d[0] * up[2];
+  const uz = d[0] * up[1] - d[1] * up[0];
+  const ul = Math.hypot(ux, uy, uz) || 1;
+  const u: V3 = [ux / ul, uy / ul, uz / ul];
+  const v: V3 = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]];
+  const cx = Math.cos(a) * r;
+  const cy = Math.sin(a) * r;
+  const x = d[0] + u[0] * cx + v[0] * cy;
+  const y = d[1] + u[1] * cx + v[1] * cy;
+  const z = d[2] + u[2] * cx + v[2] * cy;
+  const l = Math.hypot(x, y, z);
+  return [x / l, y / l, z / l];
+}
+
 const vfovFromH = (h: number) => (2 * Math.atan(Math.tan((h * DEG) / 2) / (16 / 9))) / DEG;
 
 export class Game {
@@ -59,6 +90,11 @@ export class Game {
   private last = performance.now();
   private respawnAt = 0;
   private inSession = false;
+  private lastCharge: number | null = null;
+  private scoped = false;
+  buyMenu: BuyMenu;
+  private training: TrainingOptions = { budget: null };
+  private buyState: BuyState | null = null;
   private dummyRespawnAt = 0;
   /** Invulnérabilité brève après la réapparition (anti « spawn kill »). */
   private protectedUntil = 0;
@@ -95,6 +131,7 @@ export class Game {
     this.world.scene.add(this.playerChar.root, this.dummyChar.root);
 
     this.hud = new Hud(container);
+    this.buyMenu = new BuyMenu(container);
     this.hud.show(false);
     this.desktop = new DesktopInput(this.renderer.domElement, this.input, () => this.settings);
     this.desktop.onUnlock = () => this.pause();
@@ -175,7 +212,8 @@ export class Game {
   }
 
   /** Démarre un nouveau duel (depuis un geste utilisateur). */
-  start() {
+  start(opts: TrainingOptions = this.training) {
+    this.training = opts;
     this.sfx.unlock();
     this.endSession();
     this.profile.startSession();
@@ -187,8 +225,38 @@ export class Game {
     this.protectedUntil = this.now + 2;
     this.dummy.spotIndex = 0;
     this.dummy.placeAt(DUEL_SPOTS[0]);
-    this.resume();
-    this.hud.showToast('Éliminez le mannequin. Il change de position après chaque élimination.', 3.5);
+    // Phase d'achat : budget simulé, ou libre accès pour tester les armes.
+    const st = newBuyState(opts.budget ?? 0, opts.budget === null);
+    if (opts.primary) buyWeapon(st, opts.primary);
+    else if (opts.budget === null) buyWeapon(st, 'vk7');
+    this.openBuy(st);
+  }
+
+  /** Ouvre le menu d'achat (début de session, ou touche B en accès libre). */
+  openBuy(st: BuyState) {
+    this.buyState = st;
+    st.open = true;
+    this.desktop.unlock();
+    this.touch.reset();
+    this.setState('buy');
+    const timed = !st.unlimited;
+    this.buyMenu.open({
+      state: st,
+      seconds: timed ? ECONOMY.buyPhaseSeconds : null,
+      title: timed ? 'Phase d’achat · manche simulée' : 'Armurerie · test des armes',
+      onSound: (k) => (k === 'buy' ? this.sfx.reload(0.4) : k === 'error' ? this.sfx.empty() : this.sfx.ui()),
+      onDone: (done, timedOut) => {
+        this.player.setLoadout(done.primary?.id ?? null, done.secondary.id, this.now);
+        this.viewmodel.setWeapon(this.player.def.id);
+        if (timedOut) {
+          this.setState('paused');
+          this.hud.showToast('Fin de la phase d’achat', 2);
+        } else {
+          this.resume();
+          this.hud.showToast(st.unlimited ? 'B : rouvrir l’armurerie' : 'Éliminez le mannequin.', 2.5);
+        }
+      },
+    });
   }
 
   resume() {
@@ -264,6 +332,7 @@ export class Game {
     if (this.state === 'dead') {
       if (this.now >= this.respawnAt) {
         p.spawn(SPAWN_ATTACK, this.now);
+        this.viewmodel.setWeapon(p.def.id);
         this.protectedUntil = this.now + 2;
         this.dummy.placeAt(DUEL_SPOTS[this.dummy.spotIndex]);
         this.setState('playing');
@@ -273,17 +342,38 @@ export class Game {
       if (inp.switchTo !== null && p.switchWeapon(inp.switchTo - 1, this.now)) this.viewmodel.setWeapon(p.def.id);
       if (inp.cycleWeapon && p.switchWeapon((p.current + 1) % p.weapons.length, this.now)) this.viewmodel.setWeapon(p.def.id);
       if (inp.reload && startReload(p.weapon, this.now)) this.sfx.reload(p.def.reloadTime);
+      if (inp.buy) {
+        if (this.buyState?.unlimited) this.openBuy(this.buyState);
+        else this.hud.showToast('Achats fermés pour cette manche', 1.5);
+      }
 
       p.update(dt, this.now, inp);
       if (p.landed) this.sfx.land();
       if (p.stepped) this.sfx.step();
 
-      const res = tryFire(p.weapon, this.now, inp.fire && !p.sprinting);
-      if (res === 'fired') this.firePlayer();
-      else if (res === 'empty') {
+      // Plusieurs tirs possibles par image pour les cadences très élevées.
+      let res = tryFire(p.weapon, this.now, inp.fire && !p.sprinting);
+      for (let n = 0; res === 'fired' && n < 4; n++) {
+        this.firePlayer();
+        res = tryFire(p.weapon, this.now, inp.fire && !p.sprinting);
+      }
+      if (res === 'empty') {
         this.sfx.empty();
         if (startReload(p.weapon, this.now)) this.sfx.reload(p.def.reloadTime);
       }
+      // Charge / mise en rotation : son et rayon d'avertissement visibles par l'adversaire.
+      const charge = chargeProgress(p.weapon, this.now);
+      if (charge !== null && this.lastCharge === null) this.sfx.charge(p.def.chargeTime ?? p.def.spinUp ?? 0.5, !!p.def.chargeTime);
+      if (charge === null && this.lastCharge !== null) this.sfx.stopCharge();
+      this.lastCharge = charge;
+      if (charge !== null && p.def.chargeTime) {
+        const eye = p.eye();
+        const d = dirFromAngles(p.aimYaw(), p.aimPitch());
+        const hit = this.resolveShot(eye, d, 0);
+        const m = this.muzzleWorld();
+        this.effects.laser([m.x, m.y, m.z], [eye[0] + d[0] * hit.t, eye[1] + d[1] * hit.t, eye[2] + d[2] * hit.t], charge);
+      } else this.effects.laser(null, null, 0);
+      this.hud.setCharge(charge);
     }
 
     // Mannequin
@@ -308,9 +398,9 @@ export class Game {
   private firePlayer() {
     const p = this.player;
     const def = p.def;
-    const dir = p.shotDirection();
+    const aim = p.shotDirection();
     this.stats.shots++;
-    this.sfx.shot(def.id);
+    this.sfx.shot(def.id, def.category);
     this.viewmodel.fire();
     this.playerChar.flash();
 
@@ -321,41 +411,51 @@ export class Game {
     let tStart = 0;
     if (this.settings.camera === 'tps') {
       origin = [this.camPos.x, this.camPos.y, this.camPos.z];
-      tStart = Math.max(0, (eye[0] - origin[0]) * dir[0] + (eye[1] - origin[1]) * dir[1] + (eye[2] - origin[2]) * dir[2]);
+      tStart = Math.max(0, (eye[0] - origin[0]) * aim[0] + (eye[1] - origin[1]) * aim[1] + (eye[2] - origin[2]) * aim[2]);
     }
-    const hit = this.resolveShot(origin, dir, tStart);
-    const end: V3 = [origin[0] + dir[0] * hit.t, origin[1] + dir[1] * hit.t, origin[2] + dir[2] * hit.t];
-
+    // Fusils à pompe : plusieurs plombs dans un cône autour de la direction visée.
+    const pellets = def.pellets ?? 1;
+    const dirs: V3[] = pellets === 1 ? [aim] : Array.from({ length: pellets }, () => jitter(aim, def.pelletSpread ?? 0.06));
     const muzzle = this.muzzleWorld();
-    this.effects.tracer(muzzle, end);
-
-    if (hit.zone) {
-      const dist = Math.hypot(end[0] - eye[0], end[1] - eye[1], end[2] - eye[2]);
-      const dmg = computeDamage(def, hit.zone, dist);
-      const killed = applyDamage(this.dummy.health, dmg);
-      this.dummy.takeHit(this.now);
-      this.stats.hits++;
-      this.stats.damage += dmg;
-      const head = hit.zone === 'head';
-      if (head) this.stats.headshots++;
-      this.effects.burst(end, [-dir[0], -dir[1], -dir[2]], head ? 14 : 8, head ? [1, 0.85, 0.3] : [1, 0.45, 0.2], 2.5);
-      this.hud.hitMarker(head, killed);
-      this.sfx.hit(head);
-      const sp = this.tmpV.set(...end).project(this.camera);
-      if (sp.z < 1) {
-        const r = this.renderer.domElement.getBoundingClientRect();
-        this.hud.damageNumber((sp.x * 0.5 + 0.5) * r.width, (-sp.y * 0.5 + 0.5) * r.height, dmg, head);
+    let total = 0;
+    let anyHead = false;
+    let lastEnd: V3 | null = null;
+    let landed = false;
+    for (const dir of dirs) {
+      const hit = this.resolveShot(origin, dir, tStart);
+      const end: V3 = [origin[0] + dir[0] * hit.t, origin[1] + dir[1] * hit.t, origin[2] + dir[2] * hit.t];
+      if (pellets === 1 || Math.random() < 0.5) this.effects.tracer(muzzle, end);
+      if (hit.zone && !this.dummy.health.dead) {
+        const dist = Math.hypot(end[0] - eye[0], end[1] - eye[1], end[2] - eye[2]);
+        total += computeDamage(def, hit.zone, dist);
+        anyHead ||= hit.zone === 'head';
+        lastEnd = end;
+        landed = true;
+        this.effects.burst(end, [-dir[0], -dir[1], -dir[2]], hit.zone === 'head' ? 10 : 5, hit.zone === 'head' ? [1, 0.85, 0.3] : [1, 0.45, 0.2], 2.5);
+      } else if (hit.t < MAX_RANGE) {
+        this.effects.impact(end, hit.normal);
       }
-      if (killed) {
-        this.stats.kills++;
-        this.sfx.kill();
-        this.hud.killFeed(`Vous ▸ Mannequin${head ? ' (tête)' : ''} · ${def.name}`, true);
-        const r = this.profile.rewardKill(head);
-        this.hud.reward(`+${r.xp} XP · +${r.credits} crédits`, head);
-        this.dummyRespawnAt = this.now + 1.6;
-      }
-    } else if (hit.t < MAX_RANGE) {
-      this.effects.impact(end, hit.normal);
+    }
+    if (!landed || !lastEnd) return;
+    const killed = applyDamage(this.dummy.health, total);
+    this.dummy.takeHit(this.now);
+    this.stats.hits++;
+    this.stats.damage += total;
+    if (anyHead) this.stats.headshots++;
+    this.hud.hitMarker(anyHead, killed);
+    this.sfx.hit(anyHead);
+    const sp = this.tmpV.set(...lastEnd).project(this.camera);
+    if (sp.z < 1) {
+      const r = this.renderer.domElement.getBoundingClientRect();
+      this.hud.damageNumber((sp.x * 0.5 + 0.5) * r.width, (-sp.y * 0.5 + 0.5) * r.height, total, anyHead);
+    }
+    if (killed) {
+      this.stats.kills++;
+      this.sfx.kill();
+      this.hud.killFeed(`Vous ▸ Mannequin${anyHead ? ' (tête)' : ''} · ${def.name}`, true);
+      const r = this.profile.rewardKill(anyHead);
+      this.hud.reward(`+${r.xp} XP · +${r.credits} crédits`, anyHead);
+      this.dummyRespawnAt = this.now + 1.6;
     }
   }
 
@@ -493,6 +593,7 @@ export class Game {
       lookDY: this.input.lookPitch,
       reload,
       draw,
+      spinning: this.lastCharge !== null && !!p.def.spinUp,
     });
   }
 
@@ -511,7 +612,10 @@ export class Game {
     const w = p.weapon;
     const h = this.renderer.domElement.clientHeight;
     const reload = isReloading(w) ? 1 - (w.reloadEndsAt! - this.now) / w.def.reloadTime : null;
-    this.hud.setCrosshair(p.spread(), this.camera.fov, h,!p.sprinting && p.adsBlend < 0.6 && !p.health.dead);
+    const scoped = !!p.def.scoped && p.adsBlend > 0.85 && !p.health.dead;
+    this.hud.setScope(scoped);
+    this.scoped = scoped;
+    this.hud.setCrosshair(p.spread(), this.camera.fov, h, !p.sprinting && p.adsBlend < 0.6 && !p.health.dead);
     this.hud.setHealth(p.health.hp);
     this.hud.setAmmo(w.def.name, w.mag, w.def.magSize, w.reserve, reload);
     this.hud.setScore(this.stats.kills, this.stats.deaths, this.elapsed);
@@ -529,7 +633,7 @@ export class Game {
       return;
     }
     r.render(this.world.scene, this.camera);
-    const fps = this.settings.camera === 'fps' && !this.player.health.dead;
+    const fps = this.settings.camera === 'fps' && !this.player.health.dead && !this.scoped;
     if (fps && (this.state === 'playing' || this.state === 'paused')) {
       r.clearDepth();
       r.render(this.viewmodel.scene, this.viewmodel.camera);

@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import { createCharacter, CharacterLook } from './character';
+import { GUN_MODELS, buildGun } from './gunModels';
 
 const W = 220;
 const H = 280;
@@ -63,4 +64,142 @@ export function renderThumbnails(
     requestAnimationFrame(next); // une image par trame : pas de blocage de l'interface
   };
   requestAnimationFrame(next);
+}
+
+// ------------------------------------------------------------------ Armes
+
+/** Cadre la caméra pour montrer l'arme de profil, quelle que soit sa longueur. */
+function frameGun(camera: THREE.PerspectiveCamera, obj: THREE.Object3D, aspect: number) {
+  const box = new THREE.Box3().setFromObject(obj);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  obj.position.sub(center);
+  const fit = Math.max(size.z / aspect, size.y) * 0.62;
+  const dist = fit / Math.tan((camera.fov * Math.PI) / 360);
+  camera.position.set(dist * 0.98, dist * 0.12, dist * 0.18);
+  camera.lookAt(0, 0, 0);
+}
+
+function gunScene() {
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0xdfe6ff, 0x221a16, 1.5));
+  const key = new THREE.DirectionalLight(0xffffff, 2.4);
+  key.position.set(2, 3, 1.5);
+  const rim = new THREE.DirectionalLight(0xff4a3a, 1.6);
+  rim.position.set(-2, 1, -2);
+  scene.add(key, rim);
+  return scene;
+}
+
+/** Images individuelles des armes, rendues une fois par session depuis leurs modèles 3D. */
+export function renderGunThumbs(ids: string[], onEach: (id: string, url: string) => void) {
+  let renderer: THREE.WebGLRenderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  } catch {
+    return;
+  }
+  const w = 320;
+  const h = 150;
+  renderer.setPixelRatio(1);
+  renderer.setSize(w, h);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  const scene = gunScene();
+  const camera = new THREE.PerspectiveCamera(22, w / h, 0.01, 30);
+  let i = 0;
+  const next = () => {
+    if (i >= ids.length) {
+      renderer.dispose();
+      renderer.forceContextLoss?.();
+      return;
+    }
+    const id = ids[i++];
+    const built = buildGun(GUN_MODELS[id] ?? GUN_MODELS.vk7);
+    const holder = new THREE.Group();
+    holder.add(built.group);
+    scene.add(holder);
+    frameGun(camera, built.group, w / h);
+    renderer.render(scene, camera);
+    try {
+      onEach(id, renderer.domElement.toDataURL('image/png'));
+    } catch {
+      /* ignoré */
+    }
+    scene.remove(holder);
+    holder.traverse((o: THREE.Object3D) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh) m.geometry.dispose();
+    });
+    requestAnimationFrame(next);
+  };
+  requestAnimationFrame(next);
+}
+
+/** Aperçu 3D rotatif d'une arme dans un élément de l'interface. */
+export class GunPreview {
+  private renderer: THREE.WebGLRenderer | null = null;
+  private scene = gunScene();
+  private camera = new THREE.PerspectiveCamera(24, 1, 0.01, 30);
+  private holder = new THREE.Group();
+  private raf = 0;
+  private dragging = false;
+  private lastX = 0;
+  private yaw = 0.6;
+  private auto = true;
+
+  constructor(private host: HTMLElement) {
+    try {
+      this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    } catch {
+      host.classList.add('no3d');
+      return;
+    }
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    host.appendChild(this.renderer.domElement);
+    this.scene.add(this.holder);
+    const el = this.renderer.domElement;
+    el.addEventListener('pointerdown', (e: PointerEvent) => {
+      this.dragging = true;
+      this.auto = false;
+      this.lastX = e.clientX;
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!this.dragging) return;
+      this.yaw += (e.clientX - this.lastX) * 0.012;
+      this.lastX = e.clientX;
+    });
+    window.addEventListener('pointerup', () => (this.dragging = false));
+  }
+
+  show(id: string) {
+    if (!this.renderer) return;
+    this.holder.traverse((o: THREE.Object3D) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh) m.geometry.dispose();
+    });
+    this.holder.clear();
+    const built = buildGun(GUN_MODELS[id] ?? GUN_MODELS.vk7);
+    this.holder.add(built.group);
+    const r = this.host.getBoundingClientRect();
+    const w = Math.max(160, r.width);
+    const h = Math.max(100, r.height);
+    this.renderer.setSize(w, h);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.holder.rotation.set(0, 0, 0);
+    frameGun(this.camera, built.group, w / h);
+    this.auto = true;
+    if (!this.raf) this.loop();
+  }
+
+  private loop = () => {
+    this.raf = requestAnimationFrame(this.loop);
+    if (!this.renderer || !this.host.isConnected || this.host.offsetParent === null) return;
+    if (this.auto) this.yaw += 0.008;
+    this.holder.rotation.y = Math.sin(this.yaw) * 0.9;
+    this.renderer.render(this.scene, this.camera);
+  };
 }
