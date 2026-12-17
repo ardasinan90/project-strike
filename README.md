@@ -1,0 +1,144 @@
+# PROJECT STRIKE — Phase 1 : duel d'entraînement local
+
+FPS tactique web original (TypeScript + Three.js). Cette version est la
+**vertical slice locale** demandée par le master prompt : une carte, collisions,
+déplacements, caméra FPS/TPS, tir avec recul, rechargement, un mannequin
+d'entraînement, HUD et commandes tactiles. **Pas encore de multijoueur.**
+
+## Lancer le projet
+
+Prérequis : Node.js 20 ou plus.
+
+```bash
+npm install
+npm run dev        # serveur local, ouvrez l'adresse affichée (http://localhost:5173)
+```
+
+`--host` est activé : pour tester sur téléphone, ouvrez l'adresse « Network »
+affichée par Vite depuis un appareil du même réseau Wi-Fi.
+
+```bash
+npm test           # tests de logique (dégâts, munitions, collisions, rayons)
+npm run typecheck  # vérification TypeScript
+npm run build      # version de production dans dist/
+npm run preview    # sert dist/ localement
+```
+
+## Commandes
+
+| PC | Action |
+|---|---|
+| ZQSD / WASD | Se déplacer (positions physiques : fonctionne en AZERTY et QWERTY) |
+| Souris | Viser · clic gauche : tir · clic droit : visée épaulée |
+| Maj | Sprint (impossible de tirer en sprintant) |
+| Espace | Saut |
+| C ou Ctrl gauche | Accroupi (plus précis, pas silencieux) |
+| R | Recharger |
+| 1, 2, molette, Q | Changer d'arme |
+| V | Basculer caméra FPS / TPS |
+| Tab | Tableau des scores |
+| Échap | Pause |
+
+Mobile : joystick gauche (pousser à fond vers l'avant = sprint), glisser à
+droite pour viser, bouton de tir sur lequel on peut aussi glisser pour viser,
+second bouton de tir à gauche, visée, saut, accroupi, recharger, arme, caméra,
+pause. Taille, opacité, disposition gaucher et second bouton de tir se règlent
+dans Paramètres.
+
+## Ce qui fonctionne (Phase 1)
+
+- Carte industrielle « Forge-7 » : sites A et B, mid avec portes, deux longues,
+  plateforme surélevée avec escalier sur B, conteneurs et caisses, lignes de vue
+  courtes et longues. Géométrie fusionnée par matériau (~10 appels de dessin).
+- Collisions joueur/carte (boîtes alignées), glissement le long des murs,
+  marches jusqu'à 45 cm, aucun passage à travers les murs même à grande vitesse.
+- Déplacements : marche, sprint, saut, accroupi (se relever seulement s'il y a
+  la place). Pas de glissade (à ajouter seulement si équilibrée).
+- Caméras FPS et TPS (épaule droite, repoussée par les murs).
+- Deux armes : fusil d'assaut **VK-7 Faucon** (auto, 600 cpm) et pistolet
+  **P9 Vipère** (semi-auto). Motif de recul propre à chaque arme, dispersion
+  (mouvement, saut, accroupi, visée, rafale), rechargement, dégâts par zone
+  (tête ×4, corps ×1, jambes ×0,75) et atténuation avec la distance.
+- Mannequin : statique, mobile (pas chassés) ou **riposte** (il tire, avec un
+  temps de réaction). Il change de position après chaque élimination.
+  Protection de 2 s à la réapparition.
+- HUD : réticule dynamique, santé, munitions, score, minuteur, mini-carte,
+  marqueurs de touche, chiffres de dégâts, fil d'éliminations, scores (Tab).
+- Menu (Jouer, Arsenal, Paramètres) ; Agents, Boutique, Battle Pass, Amis,
+  Profil et les modes multijoueur sont affichés **verrouillés** avec leur phase.
+- Paramètres sauvegardés localement : sensibilités, axe inversé, champ de
+  vision, qualité (basse/moyenne/haute), volume, options tactiles, compteur
+  d'images.
+- Sons synthétisés (aucun fichier audio, aucun asset tiers).
+
+## Ce qui n'existe pas encore (volontairement)
+
+- Aucun réseau : pas de serveur, de lobby, ni de 5v5 (Phase 3/4).
+- Le mannequin n'est pas un bot : il ne se déplace pas dans la carte.
+- Personnages et armes en volumes simples, pas de modèles animés glTF (Phase 2).
+- Pas de SMG ni de sniper (Phase 2), pas d'agents ni de capacités (Phase 5).
+- Pas de comptes, progression, boutique (Phase 4/5).
+
+## Structure
+
+```
+src/
+  shared/              Logique pure, sans Three.js — réutilisée par le futur serveur
+    math.ts            Vecteurs, rayon/boîte
+    constants.ts       Vitesses, gravité, dimensions du joueur
+    collision.ts       Déplacement + collisions contre la carte
+    weapons.ts         Données des armes (stats, motifs de recul)
+    weaponState.ts     Cadence, munitions, rechargement (déterministe)
+    damage.ts          Dégâts par zone et distance
+    mapData.ts         Carte Forge-7 (boîtes, sites, points d'apparition)
+  client/
+    game.ts            Boucle de jeu, tirs, caméra, rendu
+    player.ts          Contrôleur du joueur (mouvement, recul, dispersion)
+    dummy.ts           Mannequin d'entraînement
+    input.ts           Clavier/souris (verrouillage du pointeur)
+    touch.ts           Commandes tactiles
+    hud.ts             Interface en jeu
+    ui.ts              Menus, paramètres, pause
+    audio.ts           Sons Web Audio
+    settings.ts        Paramètres + sauvegarde locale
+    styles.css
+    render/            world (carte), textures procédurales, viewmodel (arme FPS),
+                       character (modèles), effects (traçantes, impacts)
+  main.ts
+tests/shared.test.ts   16 tests (node:test)
+```
+
+## Choix techniques
+
+- **Three.js plutôt que Babylon.js** : bundle plus léger (important sur mobile),
+  contrôle fin du rendu, écosystème glTF/compression mature. Babylon apporte
+  physique et outils intégrés, mais ce FPS a besoin d'une physique simple et
+  déterministe que l'on partage avec le serveur : on l'écrit nous-mêmes dans
+  `src/shared`.
+- **WebGL 2** par défaut. WebGPU pourra être ajouté via `WebGPURenderer` quand
+  le support Safari iOS sera suffisant.
+- **Préparation du serveur autoritaire** : tout ce qui décide d'un résultat
+  (collisions, cadence, munitions, dégâts) est dans `src/shared`, sans
+  dépendance au navigateur. En Phase 3, `Game.resolveShot` et l'application des
+  dégâts passeront côté serveur ; le client n'enverra que ses entrées.
+- **Optimisation mobile** : qualité basse par défaut sur écran tactile (pas
+  d'ombres, résolution réduite, textures 128 px), géométrie fusionnée, une seule
+  lumière directionnelle, effets en pools sans allocation pendant le combat.
+
+## Tester
+
+1. `npm test` doit afficher 16 tests réussis.
+2. `npm run dev`, puis : déplacements et collisions contre murs/caisses,
+   escalier de la plateforme B, saut, accroupi sous le linteau des portes du mid.
+3. Tir au fusil en coup par coup sur le mannequin statique : 3 balles au corps
+   ou 1 à la tête éliminent. En rafale, le recul monte puis dérive.
+4. `V` pour la TPS, rechargement (`R`), changement d'arme, Tab, Échap.
+5. Sur téléphone : joystick, visée au doigt, tir en glissant, réglages tactiles.
+
+Navigateurs cibles à valider : Safari iOS, Chrome Android, Chrome/Firefox/Safari
+desktop.
+
+## Prochaine étape : Phase 2 (Combat)
+
+SMG et fusil de précision, modèles animés, sons enregistrés originaux, bots
+d'entraînement qui se déplacent dans la carte, équilibrage chiffré.
